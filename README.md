@@ -440,6 +440,27 @@ By default `WaitForServerReady` returns as soon as the session is Active. Pass `
 - `slavePort` is still the room port the server gave the session, unchanged. Read it only if your game takes the room port.
 - `GetServerPort()` is obsolete: it returns `GetJoinPort() ?? 8100`, and the 8100 is only a guess.
 
+#### Browser games and Unity WebGL (secure WebSockets)
+
+A game played in a web browser, including a **Unity WebGL** build, can only open secure WebSocket (`wss://`) connections from an https page. Turn on **Browser players (secure WebSockets)** in your game's Process Configuration in the game console: each server of the game then gets its own trusted certificate (renewed automatically), your game server reads the files `SV_TLS_CERT_FILE` and `SV_TLS_KEY_FILE` name and serves `wss://` on the port players join on, and the session's connection info carries the address:
+
+```csharp
+// Server and tools code (your backend or master server), never the WebGL build: it uses the API key.
+// A new server may wait a few minutes for its certificate: allow about six.
+GameSession session = await client.WaitForServerReady(sessionId, maxWaitSeconds: 360, waitForGameReady: true);
+string url = session.GetBrowserUrl();   // "wss://203.0.113.10:8100", or null (see below)
+// Send url to the players' WebGL clients (with their match ticket); they connect to it with a WebSocket transport.
+```
+
+- `connection.url` (and `GetBrowserUrl()`) appears once the server has started the match's game with its certificate, and stays while that certificate is valid; `connection.tlsExpiresAt` (`GetTlsExpiresAt()`) says until when, and the server renews it by itself. The primary entry of `connection.ports` carries the same `url`.
+- The answer that starts a session or claims a pool server (`PoolClaimResponse.connection`) has no `url` yet: wait for the session and read it there. If `GetBrowserUrl()` is still null right after the game says it is ready, read the session again a few seconds later.
+- A warm pool server is offered to claims (and auto-claim) only once its certificate is ready, so a claim stays a matter of seconds. A new server gets its certificate while it installs your game and starts the game once it has it: up to about two minutes, in rare cases up to about four and a half.
+- The port players join on must be **TCP or Both** (Port Definitions, the `game` port): a WebSocket runs over TCP, and a UDP-only join port gets no certificate and no `url`.
+- **Never bind port 80** in your game server: the server uses it to renew its certificate.
+- It is null for a game without browser players, on a server that could not get a certificate (it still runs, without TLS), and on an older API. Browser-player support is switched on by SplatterVault for the whole platform, separately from your game's setting: until it is on, there is no `url`.
+- The address uses the server's IPv4 address (the certificate is for that address), not a host name.
+- The WebGL client never holds the API key: it gets the address from your backend. See the browser games guide on the SplatterVault developer pages.
+
 ### Step 6: Stop a Session
 
 ```csharp
@@ -494,7 +515,7 @@ catch (Exception ex)
 - **Billing:** the pool's servers are billed through the pool, not per session, so stopping a claimed session reports no cost.
 - **Stopping:** `StopCreditSessionAsync(sessionId)` (or `StopSessionAsync(session)`) ends the session and returns the server to its pool. `idleTimeoutMinutes`, `autoDestroyOnProcessExit` and `scheduledEndTime` stop it the same way.
 - **Launch arguments:** values in `customVariables` are always checked against the game's launch-argument schema on a claim, also with the game owner's key. An invalid value fails the claim with 400 and the server stays in the pool.
-- **Connection info:** `connection` holds `host`, `primaryPort` (the port players join on), every player port in `ports`, `code`/`password`, `connectionMode` (`direct_ip`, `launch_url`, `server_browser`, `code_only`), `launchUrl`, `showHost`/`showPassword` and the game's connection `instructions` with the live values filled in. For a game launched with the room port, `primaryPort` is null in the claim answer until the room has registered: wait for the session and use `GetJoinPort()` on it (see [Where players join](#where-players-join)).
+- **Connection info:** `connection` holds `host`, `primaryPort` (the port players join on), every player port in `ports`, `code`/`password`, `connectionMode` (`direct_ip`, `launch_url`, `server_browser`, `code_only`), `launchUrl`, `showHost`/`showPassword`, the game's connection `instructions` with the live values filled in and, for browser games, `url` (`wss://...`) and `tlsExpiresAt` (see [Browser games and Unity WebGL](#browser-games-and-unity-webgl-secure-websockets)). For a game launched with the room port, `primaryPort` is null in the claim answer until the room has registered: wait for the session and use `GetJoinPort()` on it (see [Where players join](#where-players-join)).
 
 ## Examples
 
@@ -708,7 +729,7 @@ Extension methods in `SplatterVault.MST`:
 | `region` | `string` | Server region |
 | `slaveIp` | `string` | Server IP address |
 | `slavePort` | `int?` | The room port the server gave this session (8100 and up). Players join on it only for games launched with `{{slavePort}}` or `{{port}}`: use `GetJoinPort()` |
-| `connection` | `SessionConnectionInfo` | How players join: `host`, `primaryPort` (the port players join on), `ports`, `code`, ... Null until the server has an address |
+| `connection` | `SessionConnectionInfo` | How players join: `host`, `primaryPort` (the port players join on), `ports`, `code`, ..., and for browser games `url` (`wss://...`) and `tlsExpiresAt`. Null until the server has an address |
 | `serverType` | `string` | Credit or Subscription |
 | `serverSize` | `ServerSizeInfo` | Size details with creditsPerMinute |
 | `friendlyName` | `string` | Display name |
@@ -722,7 +743,7 @@ Extension methods in `SplatterVault.MST`:
 | `readyAt` | `string` | When the game first said it was ready (ISO 8601, UTC) |
 | `readyDeadlineAt` | `string` | When the game was expected to be ready by: server up + 5 minutes (ISO 8601, UTC). Recorded only |
 
-**Helpers:** `IsActive()`, `IsPending()`, `IsScheduled()`, `IsStopped()`, `IsReady()`, `IsIdleTimedOut()`, `GetJoinHost()`, `GetJoinPort()` (null while not known), `GetServerPort()` (obsolete: `GetJoinPort() ?? 8100`), `GetScheduledStartTime()`, `GetScheduledEndTime()`, `GetServerStartTime()`, `GetIdleSince()`, `GetLastPeerSampleAt()`, `GetReadyAt()`, `GetReadyDeadlineAt()`
+**Helpers:** `IsActive()`, `IsPending()`, `IsScheduled()`, `IsStopped()`, `IsReady()`, `IsIdleTimedOut()`, `GetJoinHost()`, `GetJoinPort()` (null while not known), `GetBrowserUrl()` (`connection.url`: the `wss://` address of a browser game, or null), `GetServerPort()` (obsolete: `GetJoinPort() ?? 8100`), `GetScheduledStartTime()`, `GetScheduledEndTime()`, `GetServerStartTime()`, `GetIdleSince()`, `GetLastPeerSampleAt()`, `GetReadyAt()`, `GetReadyDeadlineAt()`
 
 #### ClaimPoolServerRequest
 | Field | Type | Description |

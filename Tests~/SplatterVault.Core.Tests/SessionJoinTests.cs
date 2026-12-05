@@ -156,6 +156,68 @@ namespace SplatterVault.Core.Tests
         }
 
         [TestMethod]
+        public void BrowserGame_ReadsTheWssUrl_OnTheConnectionAndThePrimaryPort()
+        {
+            // A game with Browser players (secure WebSockets) on, while its server holds a valid certificate.
+            var session = Read(@"{
+                ""id"": 507, ""status"": ""Active"", ""slaveIp"": ""203.0.113.16"", ""slavePort"": 8102,
+                ""connection"": { ""host"": ""203.0.113.16"", ""primaryPort"": 8102,
+                    ""url"": ""wss://203.0.113.16:8102"", ""tlsExpiresAt"": ""2026-12-11T14:00:00.000Z"",
+                    ""ports"": [ { ""id"": ""game"", ""label"": ""Game Port"", ""port"": 8102, ""protocol"": ""tcp"", ""url"": ""wss://203.0.113.16:8102"" },
+                                 { ""id"": ""query"", ""label"": ""Query"", ""port"": 27015, ""protocol"": ""udp"" } ],
+                    ""showHost"": true, ""showPassword"": false }
+            }");
+
+            Assert.AreEqual("wss://203.0.113.16:8102", session.connection.url);
+            Assert.AreEqual("wss://203.0.113.16:8102", session.GetBrowserUrl());
+            Assert.AreEqual("2026-12-11T14:00:00.000Z", session.connection.tlsExpiresAt, "dates stay strings");
+            var expires = session.connection.GetTlsExpiresAt();
+            Assert.IsNotNull(expires);
+            Assert.AreEqual(DateTimeKind.Utc, expires.Value.Kind);
+            Assert.AreEqual(new DateTime(2026, 12, 11, 14, 0, 0, DateTimeKind.Utc), expires.Value);
+            Assert.AreEqual("wss://203.0.113.16:8102", session.connection.ports[0].url, "the primary entry carries the url");
+            Assert.IsNull(session.connection.ports[1].url, "other entries do not");
+            Assert.AreEqual(8102, session.GetJoinPort(), "the join helpers are unchanged");
+            Assert.AreEqual("203.0.113.16", session.GetJoinHost());
+        }
+
+        [TestMethod]
+        public void NoCertificateOrOlderApi_HasNoBrowserUrl()
+        {
+            // An older API (or a game without browser players): no url, no tlsExpiresAt. Nothing breaks.
+            var older = Read(@"{
+                ""id"": 508, ""status"": ""Active"", ""slaveIp"": ""203.0.113.17"", ""slavePort"": 8103,
+                ""connection"": { ""host"": ""203.0.113.17"", ""primaryPort"": 8103,
+                    ""ports"": [ { ""id"": ""game"", ""label"": ""Game Port"", ""port"": 8103 } ], ""showHost"": true, ""showPassword"": true }
+            }");
+            Assert.IsNull(older.connection.url);
+            Assert.IsNull(older.connection.tlsExpiresAt);
+            Assert.IsNull(older.connection.GetTlsExpiresAt());
+            Assert.IsNull(older.connection.ports[0].url);
+            Assert.IsNull(older.GetBrowserUrl());
+
+            // Explicit nulls, an empty url, no connection at all.
+            Assert.IsNull(Read(@"{ ""id"": 509, ""connection"": { ""host"": ""h"", ""url"": null, ""tlsExpiresAt"": null } }").GetBrowserUrl());
+            Assert.IsNull(new GameSession { connection = new SessionConnectionInfo { host = "h", url = "" } }.GetBrowserUrl());
+            Assert.IsNull(new GameSession().GetBrowserUrl());
+            Assert.IsNull(new SessionConnectionInfo { tlsExpiresAt = "not a date" }.GetTlsExpiresAt());
+        }
+
+        [TestMethod]
+        public void PoolClaimAnswer_ReadsTheBrowserUrl()
+        {
+            // A pool server's certificate is in place before it can be claimed, so a claim answer can carry the url.
+            var claim = JsonConvert.DeserializeObject<PoolClaimResponse>(@"{
+                ""sessionId"": 510, ""serverInstanceId"": 78,
+                ""connection"": { ""host"": ""203.0.113.18"", ""primaryPort"": 8100, ""url"": ""wss://203.0.113.18:8100"",
+                    ""tlsExpiresAt"": ""2026-12-11T14:00:00Z"", ""ports"": [], ""showHost"": true, ""showPassword"": true }
+            }", WireSettings);
+            Assert.IsNotNull(claim);
+            Assert.AreEqual("wss://203.0.113.18:8100", claim.connection.url);
+            Assert.IsNotNull(claim.connection.GetTlsExpiresAt());
+        }
+
+        [TestMethod]
         public void PoolClaimAnswer_ReadsConnectionWithNullPort()
         {
             var claim = JsonConvert.DeserializeObject<PoolClaimResponse>(@"{

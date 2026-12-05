@@ -402,13 +402,22 @@ namespace SplatterVault
         }
 
         /// <summary>
+        /// Browser games: the secure WebSocket address players connect to (<c>connection.url</c>, for example
+        /// <c>wss://203.0.113.10:8100</c>), or null. Present only when the game has Browser players (secure
+        /// WebSockets) on and the server holds a valid certificate; null on an older API, while the server is still
+        /// getting its certificate, and for every other game. A Unity WebGL client can only open <c>wss://</c>
+        /// connections from an https page: hand it this address from your backend (never the API key).
+        /// </summary>
+        public string GetBrowserUrl() => connection != null && !string.IsNullOrEmpty(connection.url) ? connection.url : null;
+
+        /// <summary>
         /// The port players join on (<see cref="GetJoinPort"/>), or 8100 while it is not known. Kept so existing code
         /// compiles; the 8100 is only a guess and can be wrong.
         /// </summary>
         [Obsolete("Use GetJoinPort(): it gives the port players join on (connection.primaryPort), and null instead of a guessed 8100 while that port is not known yet.")]
         public int GetServerPort() => GetJoinPort() ?? 8100;
 
-        private static DateTime? ParseUtcTimestamp(string value)
+        internal static DateTime? ParseUtcTimestamp(string value)
         {
             if (string.IsNullOrEmpty(value)) return null;
             DateTime parsed;
@@ -852,6 +861,24 @@ namespace SplatterVault
 
         /// <summary>The game's connection instructions with live values filled in, or null.</summary>
         public SessionConnectionInstructions instructions;
+
+        /// <summary>
+        /// Browser games: the secure WebSocket address players connect to, <c>wss://&lt;server IP&gt;:&lt;primaryPort&gt;</c>.
+        /// Sent only while the server holds a valid certificate for its address, for a game with Browser players
+        /// (secure WebSockets) turned on; null otherwise (and on an older API, which does not send it). The game
+        /// server serves wss on that port with the certificate files <c>SV_TLS_CERT_FILE</c> and
+        /// <c>SV_TLS_KEY_FILE</c> name. Unity WebGL clients need a <c>wss://</c> address: this is the one.
+        /// </summary>
+        public string url;
+
+        /// <summary>
+        /// When the server's current certificate expires (ISO 8601, UTC), sent with <see cref="url"/>; null without it.
+        /// The server renews its certificate by itself well before then, so a client does not act on it.
+        /// </summary>
+        public string tlsExpiresAt;
+
+        /// <summary><see cref="tlsExpiresAt"/> as a UTC DateTime, or null.</summary>
+        public DateTime? GetTlsExpiresAt() => GameSession.ParseUtcTimestamp(tlsExpiresAt);
     }
 
     /// <summary>
@@ -869,6 +896,12 @@ namespace SplatterVault
 
         /// <summary>"tcp", "udp", "both", or null when the game does not say.</summary>
         public string protocol;
+
+        /// <summary>
+        /// Browser games: the <c>wss://</c> address of this port, on the primary entry only (the same as
+        /// <see cref="SessionConnectionInfo.url"/>); null on every other entry and whenever the connection has no url.
+        /// </summary>
+        public string url;
     }
 
     /// <summary>

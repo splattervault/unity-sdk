@@ -5,6 +5,25 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Browser games (secure WebSockets). A game with **Browser players (secure WebSockets)** turned on in the game console gets its own trusted certificate on each server, and its sessions' connection details carry the `wss://` address players' browsers (including Unity WebGL builds) connect to. Additive: an older API simply sends no address, and nothing else changes.
+
+### Added
+- `SessionConnectionInfo.url`: the secure WebSocket address, `wss://<server IP>:<primaryPort>`. Sent once the server has started the match's game with its certificate (a game with browser players on and a TCP or Both join port), while that certificate is valid; null otherwise and on an older API. Session reads and session lists carry it; a pool claim answer (`PoolClaimResponse.connection`) has the field but normally no address yet, so wait for the session.
+- `SessionConnectionInfo.tlsExpiresAt` (ISO 8601 string, UTC, like the SDK's other dates) and `GetTlsExpiresAt()`: when the server's current certificate expires. The server renews it by itself.
+- `SessionConnectionPort.url`: the same address on the primary port's entry of `ports`; null on the others.
+- `GameSession.GetBrowserUrl()`: `connection.url`, or null.
+
+### Documentation
+- README: "Browser games and Unity WebGL (secure WebSockets)" under Where players join. Unity WebGL clients can only open `wss://` connections from an https page: hand them `GetBrowserUrl()` from your backend (never the API key). It says when the address appears (after the server starts the game with its certificate, not in a claim answer), how long a new server may wait for its certificate, that the join port must be TCP or Both, and never to bind port 80 in the game server.
+
+### Tests
+- `Tests~/SplatterVault.Core.Tests`: the address on the connection and on the primary port, its expiry parsed as UTC, a pool claim answer with it, and no address from an older API (or a game without browser players).
+
+### Notes
+- The new members are fields of `SessionConnectionInfo` and `SessionConnectionPort`, which `Runtime/link.xml` already keeps whole (`preserve="all"`), so IL2CPP stripping keeps them too.
+
 ## [4.0.0-preview.2] - 2026-11-16
 
 Where players join a session. `slavePort` is the room port the server gave the session (8100 and up), and players join on it only for games launched with `{{slavePort}}` or `{{port}}` in a launch argument. For a game that listens on a fixed port (for example Minecraft Java on 25565, Valheim on 2456), `GetServerPort()` gave the wrong port. The SDK now reads the session's connection details, which name the port players join on. This changes server and tools code only (the session models `SplatterVaultClient` answers, and `SplatterVault.MST`); the player services are unchanged.
