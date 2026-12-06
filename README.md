@@ -20,7 +20,7 @@ Or add directly to `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.2"
+    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.3"
   }
 }
 ```
@@ -314,6 +314,8 @@ var request = new CreateSessionRequest
     friendlyName = "Practice Match"
 };
 request.SetRegion(Region.NYC3);
+// or an area: the best available region in it, never outside it (see "Regions and areas")
+// request.SetRegionArea(RegionArea.UsEast);
 
 // Pass any configurable arguments as custom variables
 request.AddCustomVariable("-mstRoomMode", "XBall");
@@ -487,7 +489,7 @@ Debug.Log($"Org balance: {orgBalance.GetAvailableBalance()}");
 
 ### Server Pools: Claim a Warm Server
 
-A server pool keeps servers of one game already running. Claiming one starts a session on it in seconds instead of booting a new server. Set up pools on your dashboard; the pool fixes the game, region, server size and build.
+A server pool keeps servers of one game already running. Claiming one starts a session on it in seconds instead of booting a new server. Set up pools on your dashboard; the pool fixes the game, region, server size and build. A pool's region can be a region code or an area id (such as `us-east`): an area pool keeps each warm server in the best available region of that area. Either way, the claimed session's `region` says where its server runs.
 
 ```csharp
 var claim = new ClaimPoolServerRequest { friendlyName = "Ranked 12", mode = "XBall" };
@@ -680,6 +682,7 @@ new SplatterVaultClient(string apiKey, string baseUrl)
 | `UpdateSessionScheduleAsync(session, start, end)` | `GameSession` | Update schedule times |
 | `CancelSessionScheduleAsync(session)` | `GameSession` | Cancel scheduled session |
 | `ClaimPoolServerAsync(poolId, request?)` | `PoolClaimResponse` | Claim a warm server from a server pool (see [Server Pools](#server-pools-claim-a-warm-server)) |
+| `GetRegionAreasAsync(gameKey?, forPools?)` | `RegionAreasResponse` | List the region areas with their regions (public route; the key is sent only with a `gameKey`, see [Regions and areas](#regions-and-areas)) |
 | `GetCreditBalanceAsync()` | `CreditBalance` | Get personal credit balance |
 | `GetCreditStatsAsync()` | `CreditStats` | Get detailed credit stats |
 | `GetSubscriptionAsync()` | `SubscriptionDetails` | Get subscription info |
@@ -704,7 +707,8 @@ Extension methods in `SplatterVault.MST`:
 | Field | Type | Description |
 |-------|------|-------------|
 | `gameKey` | `string` | Game config key (required) |
-| `region` | `string` | Server region (default: "NYC3") |
+| `region` | `string` | Where to start the server (default: "NYC3"): a region code, `"AUTO"` (nearest `playerIps`) or an area id such as `"us-east"` (see [Regions and areas](#regions-and-areas)) |
+| `playerIps` | `List<string>` | Region `"AUTO"` or an area only: the players' IP addresses (at most 32, never stored); the region nearest them is picked. Without them the API uses your server's address. Left out of the request when empty |
 | `friendlyName` | `string` | Display name |
 | `scheduledStartTime` | `string` | ISO 8601 start time |
 | `scheduledEndTime` | `string` | ISO 8601 auto-stop time |
@@ -716,7 +720,7 @@ Extension methods in `SplatterVault.MST`:
 | `autoDestroyOnProcessExit` | `bool?` | Stop the session when the game process exits. Null = the game's default |
 | `idleTimeoutMinutes` | `int?` | Stop the session after this many minutes with no connections (5–1440). Null = never (see [Idle Timeout](#idle-timeout)) |
 
-**Setters:** `SetRegion()`, `SetScheduledStartTime()`, `SetScheduledEndTime()`, `SetOrganizationId()`, `SetBuildId()`, `SetChannel()`, `SetAutoDestroyOnProcessExit()`, `SetIdleTimeoutMinutes()`, `AddCustomVariable()`, `SetCustomVariables()`, `ClearCustomVariables()`
+**Setters:** `SetRegion()`, `SetRegionArea()`, `SetPlayerIps()`, `SetScheduledStartTime()`, `SetScheduledEndTime()`, `SetOrganizationId()`, `SetBuildId()`, `SetChannel()`, `SetAutoDestroyOnProcessExit()`, `SetIdleTimeoutMinutes()`, `AddCustomVariable()`, `SetCustomVariables()`, `ClearCustomVariables()`
 
 #### GameSession (response)
 | Field | Type | Description |
@@ -726,7 +730,8 @@ Extension methods in `SplatterVault.MST`:
 | `status` | `string` | Pending, Active, Scheduled, Not Active |
 | `gameType` | `string` | Resolved game type name |
 | `mode` | `string` | Resolved game mode |
-| `region` | `string` | Server region |
+| `region` | `string` | Where the server runs: always a region code (such as `"TOR1"`), never an area |
+| `requestedArea` | `string` | The area the session was created with (such as `"us-east"`), else null |
 | `slaveIp` | `string` | Server IP address |
 | `slavePort` | `int?` | The room port the server gave this session (8100 and up). Players join on it only for games launched with `{{slavePort}}` or `{{port}}`: use `GetJoinPort()` |
 | `connection` | `SessionConnectionInfo` | How players join: `host`, `primaryPort` (the port players join on), `ports`, `code`, ..., and for browser games `url` (`wss://...`) and `tlsExpiresAt`. Null until the server has an address |
@@ -763,6 +768,14 @@ Extension methods in `SplatterVault.MST`:
 | `sessionId` | `int` | The new session on the claimed server |
 | `connection` | `SessionConnectionInfo` | How players connect (null if the server has no address yet) |
 
+#### RegionAreasResponse / RegionAreaInfo
+| Field | Type | Description |
+|-------|------|-------------|
+| `areas` | `List<RegionAreaInfo>` | The areas, in display order (an area with no region to use is left out) |
+| `areas[i].id` | `string` | What to send as region, such as `"us-east"` (new areas may be added: treat it as any string) |
+| `areas[i].label` | `string` | Name to show, such as `"US East"` |
+| `areas[i].regions` | `List<string>` | The region codes the area may use, in the area's own order |
+
 #### StructuredLaunchArg
 | Field | Type | Description |
 |-------|------|-------------|
@@ -775,7 +788,7 @@ Extension methods in `SplatterVault.MST`:
 | `min` / `max` | `float?` | Range for number type |
 | `semantic` | `string` | Hint: "mode", "password", "serverName" |
 
-### Regions
+### Regions and areas
 
 ```csharp
 // US East
@@ -812,6 +825,49 @@ Region.VLAX   // Los Angeles, CA
 The Vultr regions (`VDFW`, `VORD`, `VMIA`, `VLAX`) only work where the platform has switched that Vultr city on for your game; otherwise the API normally refuses the create with a 400 error. You get one only by asking for it: a DigitalOcean region never falls back to Vultr, though a Vultr city you ask for can fall back to another Vultr city or a nearby DigitalOcean region.
 
 New regions are always added at the end of the enum, so a `Region` saved in a scene or prefab (Unity stores it as a number) keeps pointing at the same datacenter after an upgrade.
+
+#### Areas
+
+An **area** is a group of regions. Send an area id as the region and the session starts in the best available region of that area, and never leaves it:
+
+| Constant | Id | Regions today |
+|----------|----|---------------|
+| `RegionArea.UsEast` | `us-east` | NYC3, NYC1, TOR1, ATL1 |
+| `RegionArea.UsCentral` | `us-central` | MKC1 |
+| `RegionArea.UsWest` | `us-west` | SFO3, SFO2 |
+| `RegionArea.Europe` | `europe` | FRA1, AMS3, LON1 |
+| `RegionArea.SoutheastAsia` | `southeast-asia` | SGP1 |
+| `RegionArea.SouthAsia` | `south-asia` | BLR1 |
+| `RegionArea.Oceania` | `oceania` | SYD1 |
+
+`RegionArea.All` lists the ids in display order. Areas are strings, not `Region` members (a `Region` field is saved as a number, and new areas may be added): treat an area id from the API as any string. A game with Vultr cities switched on also uses them in its sessions, after the DigitalOcean regions: `VMIA` in US East, `VORD` and `VDFW` in US Central, `VLAX` in US West. `RIC1` is in no area.
+
+```csharp
+var request = new CreateSessionRequest { gameKey = "your_game_key", friendlyName = "Ranked 12" };
+request.SetRegionArea(RegionArea.UsEast);
+request.SetPlayerIps(playerIps);   // optional: the players' addresses, as your server sees them (at most 32)
+
+GameSession session = await client.CreateCreditSessionAsync(request);
+Debug.Log($"Asked for {session.requestedArea}, running in {session.region}");   // e.g. "us-east", "TOR1"
+```
+
+- **Best available:** a warm server from one of your auto-claim pools in the area comes first; otherwise a new server starts in the area's region nearest `playerIps` (without them, nearest the address of the machine calling the API, which is your server, not your players).
+- **Never outside the area:** when no region of the area can take the session, the create fails with 400; when every one of them fails while the server starts, the session fails. A region code may fall back to a nearby region; an area only ever falls back inside itself.
+- **Where it runs:** `GameSession.region` is always the real region; `GameSession.requestedArea` is the area you asked for (null for a region code, `"AUTO"`, a `ClaimPoolServerAsync` claim, or an older API).
+- Any letter case works. An unknown region or area is refused with 400 before anything is created or charged.
+- **Pools:** a server pool's region can also be an area id (set on the dashboard): each warm server then runs in the best available region of that area. A session created with that area, or with one of the area's regions, can take a warm server from it (with auto-claim on), and the claimed session's `region` is where that server runs.
+
+List the areas and their regions with `GetRegionAreasAsync`:
+
+```csharp
+RegionAreasResponse answer = await client.GetRegionAreasAsync(gameKey: "your_game_key");
+foreach (RegionAreaInfo area in answer.areas)
+    Debug.Log($"{area.label} ({area.id}): {string.Join(", ", area.regions)}");
+
+RegionAreasResponse poolAreas = await client.GetRegionAreasAsync(forPools: true);   // the areas a pool's region may name
+```
+
+`GET /regions/areas` is a public route, limited to 120 requests a minute per calling address; the answer may be kept for 5 minutes. With a `gameKey` the client sends your API key (games are private by default, and the key shows the regions your game may use); without one, and with `forPools: true`, it sends no key.
 
 ## Error Handling (SplatterVaultClient)
 

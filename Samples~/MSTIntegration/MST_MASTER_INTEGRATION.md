@@ -25,14 +25,16 @@ The spawner uses no MST types, so it compiles whether or not MST is installed. Y
 ## Setup
 
 1. Import this sample and add `SplatterVaultMSTSpawner` to a GameObject in your master server scene.
-2. Set **Game Key** (from your SplatterVault dashboard), **Region**, and **Master Public Address** / **Master Port**.
+2. Set **Game Key** (from your SplatterVault dashboard), **Region** (or **Region Area**, see Regions), and **Master Public Address** / **Master Port**.
 3. Make sure your game's SplatterVault game config declares the launch arguments named in **Master Ip Flag** and **Master Port Flag**. Flags the game does not declare are ignored.
 4. Optional: set **Pool Id** to claim warm servers from a server pool. If the pool has no free server, the spawner starts a new one.
 5. Set `SV_API_KEY` on the master's machine. With an organization key (`sv_org_...`), pool claims need the `org:manage_pools` permission.
 
 ## Regions
 
-**Region** takes any `Region` value (18): the DigitalOcean regions `NYC1`, `NYC3`, `ATL1`, `RIC1`, `TOR1`, `SFO2`, `SFO3`, `LON1`, `AMS3`, `FRA1`, `SGP1`, `BLR1`, `SYD1` and `MKC1` (Kansas City), and the Vultr cities `VDFW` (Dallas, TX), `VORD` (Chicago, IL), `VMIA` (Miami, FL) and `VLAX` (Los Angeles, CA). It is used when the spawner starts a new server; a claimed pool server runs where its pool is.
+**Region** takes any `Region` value (18): the DigitalOcean regions `NYC1`, `NYC3`, `ATL1`, `RIC1`, `TOR1`, `SFO2`, `SFO3`, `LON1`, `AMS3`, `FRA1`, `SGP1`, `BLR1`, `SYD1` and `MKC1` (Kansas City), and the Vultr cities `VDFW` (Dallas, TX), `VORD` (Chicago, IL), `VMIA` (Miami, FL) and `VLAX` (Los Angeles, CA). It is used when the spawner starts a new server; a claimed pool server runs where its pool is (a pool's region can be an area, so read the session's `region` for where the server landed).
+
+**Region Area** (optional) takes an area id instead, such as `us-east`, `us-central`, `us-west`, `europe`, `southeast-asia`, `south-asia` or `oceania` (the `RegionArea` constants): new servers start in the best available region of that area and never outside it. The session's `region` says where it runs and `requestedArea` the area. Leave it empty to use **Region**. See the README's "Regions and areas".
 
 The Vultr regions (`VDFW`, `VORD`, `VMIA`, `VLAX`) only work where the platform has switched that Vultr city on for your game; otherwise the API normally refuses the create with a 400 error. You get one only by asking for it: a DigitalOcean region never falls back to Vultr, though a Vultr city you ask for can fall back to another Vultr city or a nearby DigitalOcean region.
 

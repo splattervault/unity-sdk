@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using Newtonsoft.Json;
 
 namespace SplatterVault
@@ -57,12 +58,104 @@ namespace SplatterVault
     }
 
     /// <summary>
+    /// Region areas: groups of regions, such as <see cref="UsEast"/> ("us-east"). Send an area id as a session's
+    /// region (<see cref="CreateSessionRequest.SetRegionArea"/>) to start in the best available region of that area
+    /// (a warm server from an auto-claim pool there first); the session never leaves the area. A server pool's region
+    /// can also be an area id: its warm servers then run in that area's regions.
+    /// <see cref="SplatterVaultClient.GetRegionAreasAsync"/> lists the areas with their regions (a game's own list
+    /// can differ, for example with the Vultr cities switched on for it).
+    /// These are plain strings, not a <see cref="Region"/> member (Unity saves enum fields as numbers, and new areas
+    /// may be added): treat an area id from the API as any string.
+    /// </summary>
+    public static class RegionArea
+    {
+        /// <summary>US East (New York, Toronto, Atlanta, ...).</summary>
+        public const string UsEast = "us-east";
+        /// <summary>US Central (Kansas City, ...).</summary>
+        public const string UsCentral = "us-central";
+        /// <summary>US West (San Francisco, ...).</summary>
+        public const string UsWest = "us-west";
+        /// <summary>Europe (Frankfurt, Amsterdam, London).</summary>
+        public const string Europe = "europe";
+        /// <summary>Southeast Asia (Singapore).</summary>
+        public const string SoutheastAsia = "southeast-asia";
+        /// <summary>South Asia (Bangalore).</summary>
+        public const string SouthAsia = "south-asia";
+        /// <summary>Oceania (Sydney).</summary>
+        public const string Oceania = "oceania";
+
+        /// <summary>
+        /// The areas the API serves today, in its display order. The API can add areas: use
+        /// <see cref="SplatterVaultClient.GetRegionAreasAsync"/> for the current list and each area's regions.
+        /// </summary>
+        public static readonly IReadOnlyList<string> All = Array.AsReadOnly(new[]
+        {
+            UsEast, UsCentral, UsWest, Europe, SoutheastAsia, SouthAsia, Oceania
+        });
+    }
+
+    /// <summary>
+    /// How <see cref="SplatterVaultClient.GetRegionAreasAsync"/> builds GET /regions/areas (kept free of UnityEngine
+    /// so the unit tests check it). The route is public: the API key goes only with a <c>gameKey</c> for sessions,
+    /// the one case where it changes the answer (a private game's own regions).
+    /// </summary>
+    internal static class RegionAreasRequest
+    {
+        /// <summary>The path and query, relative to the base URL.</summary>
+        internal static string Path(string gameKey, bool forPools)
+        {
+            if (gameKey != null && gameKey.Trim().Length == 0)
+                throw new ArgumentException("gameKey must be your game's key (or leave it null)", nameof(gameKey));
+
+            var path = new StringBuilder("/regions/areas");
+            char separator = '?';
+            if (gameKey != null)
+            {
+                path.Append(separator).Append("gameKey=").Append(Uri.EscapeDataString(gameKey));
+                separator = '&';
+            }
+            if (forPools)
+                path.Append(separator).Append("for=pools");
+            return path.ToString();
+        }
+
+        /// <summary>Whether the call carries the X-API-Key header: only with a gameKey, and never for pools.</summary>
+        internal static bool SendsApiKey(string gameKey, bool forPools)
+        {
+            return gameKey != null && !forPools;
+        }
+    }
+
+    /// <summary>
     /// Request model for creating a new game session
     /// </summary>
     [Serializable]
     public class CreateSessionRequest
     {
+        /// <summary>
+        /// Where to start the server: a region code such as "NYC3" (<see cref="SetRegion"/>), "AUTO" (the region
+        /// nearest <see cref="playerIps"/>), or an area id such as "us-east" (<see cref="SetRegionArea"/>): the best
+        /// available region in that area, and never outside it. Anything else is refused with 400. The session's
+        /// <see cref="GameSession.region"/> says where it runs, and <see cref="GameSession.requestedArea"/> the area
+        /// asked for.
+        /// </summary>
         public string region = Region.NYC3.ToApiString();
+
+        /// <summary>
+        /// Region "AUTO" or an area only: the players' IP addresses as your server sees them (at most 32; never
+        /// stored). The region nearest them is picked; without them the API uses the address of the machine that
+        /// calls it (your server). Left out of the request when null or empty. Use <see cref="SetPlayerIps"/>.
+        /// </summary>
+        public List<string> playerIps;
+
+        /// <summary>
+        /// Used by Json.NET: sends <see cref="playerIps"/> only when it holds an address, so a request without them
+        /// is the same as before (Unity's serializer turns a null list into an empty one).
+        /// </summary>
+        public bool ShouldSerializeplayerIps()
+        {
+            return playerIps != null && playerIps.Count > 0;
+        }
 
         /// <summary>
         /// Game configuration key (e.g., "sys_1774636058786_30e0fc4d").
@@ -118,6 +211,32 @@ namespace SplatterVault
         public void SetRegion(Region region)
         {
             this.region = region.ToApiString();
+        }
+
+        /// <summary>
+        /// Start the session in the best available region of an area, such as <see cref="RegionArea.UsEast"/>
+        /// ("us-east"): a warm server from one of your auto-claim pools in that area first, else a new server in the
+        /// region nearest <see cref="playerIps"/> (else nearest your server). The session never leaves the area: when
+        /// no region of it can take the session the create is refused with 400, and when every one of them fails while
+        /// the server starts, the session fails. Read the region it got from <see cref="GameSession.region"/>;
+        /// <see cref="GameSession.requestedArea"/> holds the area. Any area id from
+        /// <see cref="SplatterVaultClient.GetRegionAreasAsync"/> works (the API accepts any letter case).
+        /// </summary>
+        /// <param name="areaId">An area id, such as "us-east" (see <see cref="RegionArea"/>).</param>
+        public void SetRegionArea(string areaId)
+        {
+            if (string.IsNullOrWhiteSpace(areaId))
+                throw new ArgumentException("areaId must be an area id such as \"us-east\" (see RegionArea)", nameof(areaId));
+            region = areaId.Trim();
+        }
+
+        /// <summary>
+        /// Set the players' IP addresses for region "AUTO" or an area (at most 32; see <see cref="playerIps"/>).
+        /// Null or an empty list clears them.
+        /// </summary>
+        public void SetPlayerIps(IEnumerable<string> ips)
+        {
+            playerIps = ips == null ? null : new List<string>(ips);
         }
 
         /// <summary>
@@ -232,7 +351,20 @@ namespace SplatterVault
         public string friendlyName;
         public string status;
         public string gameType;  // Resolved game type name (read-only from API)
+
+        /// <summary>
+        /// Where the server runs: always a region code such as "NYC3", never an area. When the region asked for had
+        /// no capacity, a nearby region (for an area, another region of that area). Read it once the session is Active.
+        /// </summary>
         public string region;
+
+        /// <summary>
+        /// The area the session was created with, such as "us-east" (<see cref="CreateSessionRequest.SetRegionArea"/>),
+        /// else null (a region code, "AUTO", a <c>ClaimPoolServerAsync</c> claim, or an API from before areas).
+        /// <see cref="region"/> is the region the server got inside it.
+        /// </summary>
+        public string requestedArea;
+
         public string mode;      // Resolved mode (read-only from API)
         public string scheduledStartTime;
         public string scheduledEndTime;
@@ -912,6 +1044,40 @@ namespace SplatterVault
     {
         public string summary;
         public List<string> steps;
+    }
+
+    /// <summary>
+    /// Answer from GET /regions/areas (<see cref="SplatterVaultClient.GetRegionAreasAsync"/>): the areas a session's
+    /// region (or, with forPools, a server pool's region) may name, in display order.
+    /// </summary>
+    [Serializable]
+    public class RegionAreasResponse
+    {
+        /// <summary>The areas, in display order. An area with no region to use is left out.</summary>
+        public List<RegionAreaInfo> areas;
+    }
+
+    /// <summary>
+    /// One region area, such as US East, with the regions it may use.
+    /// </summary>
+    [Serializable]
+    public class RegionAreaInfo
+    {
+        /// <summary>
+        /// What to send as a session's region (<see cref="CreateSessionRequest.SetRegionArea"/>) or a pool's region,
+        /// for the best available region in this area. Lower case with hyphens, such as "us-east" (see
+        /// <see cref="RegionArea"/>); new areas may be added, so treat it as any string.
+        /// </summary>
+        public string id;
+
+        /// <summary>The area's name to show, such as "US East".</summary>
+        public string label;
+
+        /// <summary>
+        /// The region codes the area may use, such as "NYC3", in the area's own order (the order used when no player
+        /// can be placed). A session or pool server of this area always runs in one of them.
+        /// </summary>
+        public List<string> regions;
     }
 
     /// <summary>

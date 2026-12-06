@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// SplatterVault studio API mock: the player-facing operations (Player sign-in, Player data, Store) of
-// the studio API description (studio-api.json), mounted under /rest, plus test controls under /__mock.
+// SplatterVault studio API mock: the player-facing operations (Player sign-in, Player data, Store) and the public
+// region areas (GET /regions/areas) of the studio API description (studio-api.json), mounted under /rest, plus test
+// controls under /__mock.
 // Dependency-free (Node 18+, ESM).
 //
 //   node server.mjs --port 8787 --host 127.0.0.1 [--token-ttl 300] [--token-leeway 30] [--refresh-ttl 2592000]
@@ -12,7 +13,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 
-export const MOCK_VERSION = "0.1.0";
+export const MOCK_VERSION = "0.1.1";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Fixed test fixtures
@@ -57,6 +58,17 @@ const SEED_ITEMS = [
     tags: ["studio-only"], custom: null, playerPurchasable: false, playerConsumable: false }
 ];
 const STARTING_BALANCES = [{ currency: "COINS", amount: 1000 }];
+// GET /regions/areas: the API's areas (DigitalOcean regions; a pool's list is the same), and what the test game adds.
+const REGION_AREAS = [
+  { id: "us-east", label: "US East", regions: ["NYC3", "NYC1", "TOR1", "ATL1"] },
+  { id: "us-central", label: "US Central", regions: ["MKC1"] },
+  { id: "us-west", label: "US West", regions: ["SFO3", "SFO2"] },
+  { id: "europe", label: "Europe", regions: ["FRA1", "AMS3", "LON1"] },
+  { id: "southeast-asia", label: "Southeast Asia", regions: ["SGP1"] },
+  { id: "south-asia", label: "South Asia", regions: ["BLR1"] },
+  { id: "oceania", label: "Oceania", regions: ["SYD1"] }
+];
+const TEST_GAME_AREA_REGIONS = { "us-east": ["VMIA"] };
 const SEED_GAME_DATA = [
   ["motd", "Welcome to the SplatterVault mock!"],
   ["config", { maxPlayers: 8, mode: "ffa" }],
@@ -1070,6 +1082,29 @@ export function createMock(options = {}) {
     const keys = parseKeys(ctx.query.get("keys"));
     return { status: 200, headers: { ETag: gameDataEtag(keys), "Cache-Control": "public, max-age=30" },
       body: { data: storeOut(state.gameData, keys, false) } };
+  });
+
+  // ---- Regions (public) ------------------------------------------------------------------------------------------
+  // GET /regions/areas: the areas a session's region (for=pools: a pool's) may name. The test game, named by gameKey
+  // (its key or id), adds its Vultr city VMIA to us-east, but only when the request carries an X-API-Key (games are
+  // private by default; the mock checks no key). Refusals are the platform's shape ({ name, message }).
+  route("GET", "/rest/regions/areas", (ctx) => {
+    if (opt.rateLimits) {
+      const t = now();
+      let r = state.rate.get("areas:" + ctx.ip);
+      if (!r || t >= r.resetAt) { r = { count: 0, resetAt: t + 60000 }; state.rate.set("areas:" + ctx.ip, r); }
+      if (++r.count > 120) {
+        return { status: 429, body: { success: false, error: "Too many requests. Please try again later." },
+          headers: { "X-RateLimit-Limit": "120", "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": String(Math.ceil(r.resetAt / 1000)) } };
+      }
+    }
+    const use = (ctx.query.get("for") ?? "").trim().toLowerCase() || "sessions";
+    if (use !== "sessions" && use !== "pools") return { status: 400, body: { name: "BAD_REQUEST", message: 'for must be "sessions" or "pools"', status: 400 } };
+    const g = (ctx.query.get("gameKey") ?? "").trim();
+    const ownGame = use === "sessions" && ctx.headers["x-api-key"] !== undefined && state.cfg.gameActive &&
+      (g === TEST.gameKey || g === String(TEST.gameId));
+    const areas = REGION_AREAS.map((a) => ({ id: a.id, label: a.label, regions: [...a.regions, ...(ownGame ? TEST_GAME_AREA_REGIONS[a.id] ?? [] : [])] }));
+    return { status: 200, headers: { "Cache-Control": "private, max-age=300" }, body: { areas } };
   });
 
   // ---- Store -----------------------------------------------------------------------------------------------------

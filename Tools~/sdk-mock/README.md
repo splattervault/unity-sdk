@@ -7,7 +7,7 @@
 
 A local, stateful, dependency-free (Node 18+, ESM, `node:http`) mock of the **player-facing** studio API: every
 operation of the API description tagged `Player sign-in`, `Player data` or `Store` that a game client may call
-(`playerToken` or no credential), mounted under `/rest`. Where the API reference leaves a behaviour open, the mock
+(`playerToken` or no credential), and the public region areas (`GET /regions/areas`), mounted under `/rest`. Where the API reference leaves a behaviour open, the mock
 does what the real API does; the differences are listed below.
 
 From the repository root (in the Unity SDK the folder is `Tools~/sdk-mock`, which Unity does not import):
@@ -29,7 +29,8 @@ node tools/sdk-mock/selftest.mjs [--verbose] [--spec <file>]   # honesty check: 
   rotation / grace / reuse detection → password change → link / unlink (Steam, email add/change/remove) → player data
   write / read / conflict / limits → game and public data with ETag/304 → catalog/304 → purchase / replay /
   idempotency conflict / price mismatch / insufficient funds / bundle / durable → consume by instance and by SKU →
-  history paging → Meta sign-in and purchase sync → every switch → faults (503 + Retry-After, dropped socket +
+  history paging → Meta sign-in and purchase sync → every switch → region areas (no key, a game with a key,
+  pools, 304, 400) → faults (503 + Retry-After, dropped socket +
   replay, expired token, raw HTML 502, 429) → expire-tokens → sign-out → erase, plus a short-TTL instance. Every
   response is checked: the status must be listed for the operation, the body must match that status's schema (a
   small validator for the spec's subset: `$ref`, `type`, `properties`, `required`, `items`, `enum`, `nullable`,
@@ -54,6 +55,7 @@ node tools/sdk-mock/selftest.mjs [--verbose] [--spec <file>]   # honesty check: 
 | any Meta nonce / token | `not-entitled` → 403 `not_entitled`, `provider-unavailable` → 502 `provider_unavailable`, `banned-by-publisher` → 403 `publisher_banned`; anything else → 401 `proof_invalid` |
 | app ids (optional) | meta `1234567890123456`, steam `480`, xsolla `mock-xsolla-login`, playfab `MOCK1`, supabase `mockprojectref`; any other `appId` → 404 `provider_not_enabled` |
 | studio-issued token | `POST /__mock/studio-token {"externalId":"abc","displayName":"x"}` answers what `POST /player-auth/studio` (an org-key route) gives a studio backend |
+| region areas | `GET /regions/areas`: the API's seven areas (`us-east`, `us-central`, `us-west`, `europe`, `southeast-asia`, `south-asia`, `oceania`) with their regions. `gameKey` = the test game (key or `4242`) **with any `X-API-Key`** adds its Vultr city `VMIA` to `us-east`; without a key it answers as no game. `for=pools` never adds it. |
 
 Seed data:
 
@@ -82,9 +84,13 @@ Player data: `GET /player-data/me`, `PATCH /player-data/me`, `GET /player-data/g
 Store: `GET /store/catalog`, `GET /store/me`, `GET /store/me/history`, `POST /store/me/purchases`,
 `POST /store/me/consume`, `POST /store/me/platform-purchases/meta`.
 
+Regions (public): `GET /regions/areas` (`gameKey`, `for=sessions|pools`; `Cache-Control: private, max-age=300`; a bad
+`for` is 400 `{ name: "BAD_REQUEST", message }`; with `--rate-limits`, 120 a minute per address, then the API's
+`429 { success: false, error }` with `X-RateLimit-*` and no `Retry-After`).
+
 **Not served** (404 `not_found`): every studio-backend operation (`orgApiKey`: `/player-auth/studio*`,
-`/store/studio/*`, `/studio-data/*`) and the platform operations (sessions, billing, server pools). Game clients must
-never call those.
+`/store/studio/*`, `/studio-data/*`) and the platform operations (sessions, billing, server pools, and the other
+region routes such as `POST /regions/nearest`). Game clients must never call the org-key ones.
 
 ## Behaviour mirrored from the real API
 
@@ -187,3 +193,5 @@ Faults: `POST /__mock/fault` with
 - Link request bodies may carry other providers' fields (the API may refuse fields that are not the provider's).
 - No CORS headers (game engines do not need them; a browser build would).
 - Every other `/rest` path is 404 `not_found` (the API serves its platform routes there).
+- `GET /regions/areas` checks no API key (any `X-API-Key` counts as the test studio's; the API refuses an invalid
+  one) and models one game's Vultr city; the API lists each game's own.

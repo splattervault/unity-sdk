@@ -612,6 +612,47 @@ namespace SplatterVault
 
         #endregion
 
+        #region Regions
+
+        /// <summary>
+        /// List the region areas (GET /regions/areas): "us-east", "europe", ... each with its label and region codes,
+        /// in display order. Send an area's id as a session's region (<see cref="CreateSessionRequest.SetRegionArea"/>)
+        /// to start in the best available region of that area, never outside it.
+        ///
+        /// A public route, rate limited to 120 requests a minute per calling address; the answer may be kept for 5
+        /// minutes. The API key is sent only with a <paramref name="gameKey"/> (and not for pools): games are private
+        /// by default, and with the key the list shows the regions your game may use, such as the Vultr cities
+        /// switched on for it. Without a gameKey no key is sent and the list is the one for every game.
+        /// </summary>
+        /// <param name="gameKey">Optional: your game's key (or id), for that game's own regions. Must not be empty.</param>
+        /// <param name="forPools">True for the areas a server pool's region may name instead (no game, never with the key).</param>
+        /// <param name="onSuccess">Optional callback with the answer.</param>
+        /// <param name="onError">Optional callback with the error message (the exception is still thrown).</param>
+        public async Task<RegionAreasResponse> GetRegionAreasAsync(
+            string gameKey = null,
+            bool forPools = false,
+            Action<RegionAreasResponse> onSuccess = null,
+            Action<string> onError = null)
+        {
+            try
+            {
+                string path = RegionAreasRequest.Path(gameKey, forPools);
+                string response = await GetAsync(path, RegionAreasRequest.SendsApiKey(gameKey, forPools));
+                RegionAreasResponse result = Deserialize<RegionAreasResponse>(response) ?? new RegionAreasResponse();
+                if (result.areas == null)
+                    result.areas = new List<RegionAreaInfo>();
+                onSuccess?.Invoke(result);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+                throw;
+            }
+        }
+
+        #endregion
+
         #region Credits
 
         /// <summary>
@@ -831,11 +872,21 @@ namespace SplatterVault
 
         #region HTTP Methods
 
-        private async Task<string> GetAsync(string endpoint)
+        private Task<string> GetAsync(string endpoint)
+        {
+            return GetAsync(endpoint, true);
+        }
+
+        /// <summary>
+        /// GET with the API key, or without it (<paramref name="sendApiKey"/> false) for a public route whose answer the
+        /// key does not change: the key goes nowhere it is not needed.
+        /// </summary>
+        private async Task<string> GetAsync(string endpoint, bool sendApiKey)
         {
             using (UnityWebRequest request = UnityWebRequest.Get(baseUrl + endpoint))
             {
-                request.SetRequestHeader("X-API-Key", apiKey);
+                if (sendApiKey)
+                    request.SetRequestHeader("X-API-Key", apiKey);
                 await SendRequest(request);
                 return request.downloadHandler.text;
             }

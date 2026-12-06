@@ -37,7 +37,7 @@ Samples~/
 ├── PlayerAccounts/, PlayerData/, Store/, PlatformSignIn/ — game client samples (no API key; Meta/Steam behind SV_META_PLATFORM / STEAMWORKS_NET)
 ├── BasicExamples/, MSTIntegration/ — server/tools code only: #if UNITY_SERVER || UNITY_EDITOR, key from SV_API_KEY
 Tests~/                            — Unity skips folders ending in ~ (no .meta files needed, nothing imported)
-├── SplatterVault.Core.Tests/      — dotnet test (MSTest) of the real Core sources with a fake transport, plus Runtime/Models.cs (engine-free: session join helpers); never talks to a server
+├── SplatterVault.Core.Tests/      — dotnet test (MSTest) of the real Core sources with a fake transport, plus Runtime/Models.cs (engine-free: session join helpers, region areas; a check that every [Serializable] model is in Runtime/link.xml); never talks to a server
 ├── SplatterVault.Tests/           — .NET 8 integration harness (own copy of the client; defaults to production, do not run casually; `--models-only` runs the offline model checks, including the Region drift check)
 .npmignore                         — keeps repo-only files without a .meta (CLAUDE.md, .gitignore) out of the registry package (npm pack, as OpenUPM builds it); add any new top-level file without a .meta here, and repeat .gitignore rules here (npm skips .gitignore once .npmignore exists)
 ```
@@ -49,14 +49,14 @@ The API key belongs on servers only (dedicated server builds, a backend, the Edi
 ## Package Info
 
 - Package name: `com.splattervault.sdk`
-- Version: 4.0.0-preview.2 (on OpenUPM)
+- Version: 4.0.0-preview.3 (unreleased; 4.0.0-preview.2 is on OpenUPM)
 - Unity requirement: 2020.2+ (`UnityWebRequest.Result`)
 - Runtime dependency: `com.unity.nuget.newtonsoft-json` 3.0.2 (declared in package.json; its DLL is auto-referenced, so the asmdef lists no reference)
 - Install via Unity Package Manager: `https://github.com/splattervault/unity-sdk.git` (a move to a `splattervault` GitHub org is planned: keep this URL identical in package.json, README, INSTALLATION and here so it is one find/replace)
 
 ## API Endpoints Consumed
 
-All requests use API key authentication via `X-API-Key` header (not JWT Bearer tokens). Base URL defaults to `https://splattervault.com/rest`.
+All requests use API key authentication via `X-API-Key` header (not JWT Bearer tokens), except the public `GET /regions/areas`, which carries the key only with a `gameKey` (see Regions). Base URL defaults to `https://splattervault.com/rest`.
 
 ### Session Management
 
@@ -101,6 +101,10 @@ All requests use API key authentication via `X-API-Key` header (not JWT Bearer t
 
 - `POST /server-pools/{id}/claim` — Claim a warm pool server (`ClaimPoolServerAsync`). Body: friendlyName, mode, argOverrides, idleTimeoutMinutes, autoDestroyOnProcessExit, scheduledEndTime. Answer: `{ sessionId, serverInstanceId, connection }`; the SDK models `sessionId` and `connection` (serverInstanceId is internal). Org keys need `org:manage_pools`. 409 = no warm server free.
 
+### Regions
+
+- `GET /regions/areas?gameKey=&for=pools` — Region areas (`GetRegionAreasAsync`): `{ areas: [{ id, label, regions }] }`. Public; the `X-API-Key` header goes only with a `gameKey` and never with `for=pools` (`RegionAreasRequest` in Models.cs builds path + key decision, unit-tested), mirroring the Node SDK's `regions.areas`.
+
 ### Game Configuration
 
 - `GET /game-types/{gameKey}/configurable-args` — Discoverable launch arguments (type, options, min/max, validation)
@@ -114,8 +118,10 @@ All requests use API key authentication via `X-API-Key` header (not JWT Bearer t
 
 ## Key Models (Runtime/Models.cs)
 
-- `CreateSessionRequest` — Session creation payload (`gameKey` serialized as `gameTypeConfigKey`, `customVariables` serialized as `environmentVariables` — both via `[JsonProperty]`; plus region, channel)
+- `CreateSessionRequest` — Session creation payload (`gameKey` serialized as `gameTypeConfigKey`, `customVariables` serialized as `environmentVariables` — both via `[JsonProperty]`; plus region, channel). `region` is a region code, `"AUTO"` or an area id (`SetRegionArea`); `playerIps` (AUTO/area only, at most 32) is left out when null or empty (`ShouldSerializeplayerIps`)
 - `GameSession` — Session response (status strings: `"Active"`, `"Pending"`, `"Scheduled"`, `"Not Active"`; serverType: `"Credit"`, `"Subscription"`; readiness `ready` (bool?, null on older APIs), `readyAt`, `readyDeadlineAt`; `connection` (`SessionConnectionInfo`, null until the server has an address). Where players join: `GetJoinHost()` = `connection.host` else `slaveIp`; `GetJoinPort()` = `connection.primaryPort` when `connection` is present (null while not known), else `slavePort`. `slavePort` is the room port the server leased (8100+), the join port only for games launched with `{{slavePort}}`/`{{port}}`. `GetServerPort()` is `[Obsolete]` (`GetJoinPort() ?? 8100`); MST `ipAddress` stays `slaveIp`)
+- `GameSession.requestedArea` — the area the create named (null otherwise); `region` is always the real region
+- `RegionArea` — static string constants for the area ids (`UsEast` = "us-east", ..., `All`); never add areas to `enum Region`. `RegionAreasResponse` / `RegionAreaInfo` — the `/regions/areas` answer
 - `ClaimPoolServerRequest` / `PoolClaimResponse` / `SessionConnectionInfo` — Pool claim request, answer and player connection details
 - `CreditBalance` — Balance with `GetAvailableBalance()` helper (handles frozen subscription credits)
 - `StopSessionResult` — Billing info (totalHours, totalCost)

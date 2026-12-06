@@ -5,24 +5,36 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.0.0-preview.3] - 2026-12-06
 
-Browser games (secure WebSockets). A game with **Browser players (secure WebSockets)** turned on in the game console gets its own trusted certificate on each server, and its sessions' connection details carry the `wss://` address players' browsers (including Unity WebGL builds) connect to. Additive: an older API simply sends no address, and nothing else changes.
+Region areas, and browser games (secure WebSockets). Both are additive and change server and tools code only (`SplatterVaultClient` and its models); the player services are unchanged.
+
+- **Region areas.** A session's region can now be an **area**, such as `us-east` or `europe`: the session starts in the best available region of that area (a warm server from an auto-claim pool there first) and never leaves it. The session reports the region it got in `region` and the area in `requestedArea`. A server pool's region can be an area too.
+- **Browser games.** A game with **Browser players (secure WebSockets)** turned on in the game console gets its own trusted certificate on each server, and its sessions' connection details carry the `wss://` address players' browsers (including Unity WebGL builds) connect to. An older API simply sends no address.
 
 ### Added
+- `RegionArea`: the area ids as string constants (`UsEast` = `"us-east"`, `UsCentral`, `UsWest`, `Europe`, `SoutheastAsia`, `SouthAsia`, `Oceania`) and `RegionArea.All` (read-only, in the API's display order). A separate static class, not new `Region` members: `Region` is unchanged, because Unity saves enum fields as numbers, and the API can add areas (treat an area id from it as any string).
+- `CreateSessionRequest.SetRegionArea(string areaId)`: sets `region` to the area id (trimmed; null or blank throws `ArgumentException`). Any area id works, also one the SDK does not list yet.
+- `CreateSessionRequest.playerIps` (`List<string>`) and `SetPlayerIps(IEnumerable<string>)`: for region `"AUTO"` or an area, the players' IP addresses (at most 32, never stored); the API picks the region nearest them, and without them the address of the machine calling it (your server). Left out of the request when null or empty (`ShouldSerializeplayerIps`), so a request without them is sent exactly as before, also when Unity's serializer has made the list empty.
+- `GameSession.requestedArea`: the area the session was created with (such as `"us-east"`), else null (a region code, `"AUTO"`, a `ClaimPoolServerAsync` claim, or an older API). `GameSession.region` is always the region the server runs in, never an area.
+- `SplatterVaultClient.GetRegionAreasAsync(string gameKey = null, bool forPools = false, onSuccess, onError)` (`GET /regions/areas`): the areas with their `id`, `label` and region codes (`RegionAreasResponse` / `RegionAreaInfo`), in display order. A public route: the API key is sent only with a `gameKey` (a private game's own regions, such as the Vultr cities switched on for it), never without one and never with `forPools: true` (the areas a server pool's region may name). A blank `gameKey` throws `ArgumentException`. Rate limited to 120 requests a minute per calling address.
 - `SessionConnectionInfo.url`: the secure WebSocket address, `wss://<server IP>:<primaryPort>`. Sent once the server has started the match's game with its certificate (a game with browser players on and a TCP or Both join port), while that certificate is valid; null otherwise and on an older API. Session reads and session lists carry it; a pool claim answer (`PoolClaimResponse.connection`) has the field but normally no address yet, so wait for the session.
 - `SessionConnectionInfo.tlsExpiresAt` (ISO 8601 string, UTC, like the SDK's other dates) and `GetTlsExpiresAt()`: when the server's current certificate expires. The server renews it by itself.
 - `SessionConnectionPort.url`: the same address on the primary port's entry of `ports`; null on the others.
 - `GameSession.GetBrowserUrl()`: `connection.url`, or null.
 
 ### Documentation
+- README: "Regions and areas" (was "Regions"), with the areas, their regions, `SetRegionArea`, `playerIps`, `requestedArea`, `GetRegionAreasAsync` and area pools; the Step 4 example, the Server Pools section (a pool's region can be an area id; the claimed session's `region` says where its server runs) and the API reference tables list them. The Basic Examples `SimpleSessionManager` and the MST Spawner sample take an optional `regionArea` (empty: `Region` as before), and `MST_MASTER_INTEGRATION.md` describes it.
 - README: "Browser games and Unity WebGL (secure WebSockets)" under Where players join. Unity WebGL clients can only open `wss://` connections from an https page: hand them `GetBrowserUrl()` from your backend (never the API key). It says when the address appears (after the server starts the game with its certificate, not in a claim answer), how long a new server may wait for its certificate, that the join port must be TCP or Both, and never to bind port 80 in the game server.
 
 ### Tests
+- `Tests~/SplatterVault.Core.Tests`: the area ids and their order, `Region` unchanged, `SetRegionArea` (sent as `region`, trimmed, blank refused), `playerIps` (left out when null or empty, sent with an area), `requestedArea` on a session and in a session list (null for a region code and on an older API), the areas answer, and how `GetRegionAreasAsync` builds its request (path, `gameKey` escaped, `for=pools`, and when the API key is sent). A new check fails when a `[Serializable]` model of `Runtime/Models.cs` is missing from `Runtime/link.xml`.
 - `Tests~/SplatterVault.Core.Tests`: the address on the connection and on the primary port, its expiry parsed as UTC, a pool claim answer with it, and no address from an older API (or a game without browser players).
+- `Tools~/sdk-mock` (the local API mock, the same files as the Node SDK's `tools/sdk-mock`) serves `GET /regions/areas`, and its `studio-api.json` is the current API description; its self-test covers the areas.
 
 ### Notes
-- The new members are fields of `SessionConnectionInfo` and `SessionConnectionPort`, which `Runtime/link.xml` already keeps whole (`preserve="all"`), so IL2CPP stripping keeps them too.
+- IL2CPP: the new answer models `RegionAreasResponse` and `RegionAreaInfo` are in `Runtime/link.xml`; `playerIps`, `ShouldSerializeplayerIps` and `requestedArea` belong to `CreateSessionRequest` and `GameSession`, which it already keeps whole. The browser-game members are fields of `SessionConnectionInfo` and `SessionConnectionPort`, also kept whole (`preserve="all"`).
+- The API serves areas since 2026-12-06. An API from before then does not know area ids (a create with one fails) and sends no `requestedArea` (null).
 
 ## [4.0.0-preview.2] - 2026-11-16
 

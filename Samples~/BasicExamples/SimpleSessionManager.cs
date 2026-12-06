@@ -22,6 +22,9 @@ public class SimpleSessionManager : MonoBehaviour
     [Header("Configuration")]
     [SerializeField] private Region region = Region.NYC3;
 
+    [Tooltip("Optional area id, such as \"us-east\" or \"europe\" (see RegionArea): start in the best available region of that area instead of Region. Leave empty to use Region.")]
+    [SerializeField] private string regionArea = "";
+
     [Tooltip("Game config key from your SplatterVault dashboard")]
     [SerializeField] private string gameKey = "your_game_key_here";
 
@@ -82,7 +85,7 @@ public class SimpleSessionManager : MonoBehaviour
             // If your game declares a launchArgument with semantic: "public",
             // toggle it via customVariables, e.g.:
             // request.AddCustomVariable("--public", "true");
-            request.SetRegion(this.region);
+            ApplyRegion(request);
 
             activeSession = await client.CreateCreditSessionAsync(request);
 
@@ -93,6 +96,9 @@ public class SimpleSessionManager : MonoBehaviour
             Debug.Log($"✓ Session created! Code: {activeSession.code}");
             Debug.Log($"  Session ID: {activeSession.id}");
             Debug.Log($"  Status: {activeSession.status}");
+            // region is where the server runs; requestedArea is the area asked for (null for a region code)
+            Debug.Log($"  Region: {activeSession.region}" +
+                      (string.IsNullOrEmpty(activeSession.requestedArea) ? "" : $" (best available in {activeSession.requestedArea})"));
 
             // Hand the server to your players or matchmaker
             PublishServer(activeSession);
@@ -123,7 +129,7 @@ public class SimpleSessionManager : MonoBehaviour
                 gameKey = this.gameKey,
                 friendlyName = "Practice Match"
             };
-            request.SetRegion(this.region);
+            ApplyRegion(request);
 
             // Set auto-stop time to 2 hours from now
             request.SetScheduledEndTime(DateTime.UtcNow.AddHours(2));
@@ -265,6 +271,19 @@ public class SimpleSessionManager : MonoBehaviour
         {
             Debug.LogError($"Failed to stop session: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Region or area: with regionArea set (e.g. "us-east"), the server starts in the best available region of that
+    /// area and never outside it; otherwise in Region. GetRegionAreasAsync lists the areas with their regions.
+    /// For an area (or "AUTO"), request.SetPlayerIps(...) with your players' addresses picks the region nearest them.
+    /// </summary>
+    private void ApplyRegion(CreateSessionRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(regionArea))
+            request.SetRegion(region);
+        else
+            request.SetRegionArea(regionArea);
     }
 
     /// <summary>

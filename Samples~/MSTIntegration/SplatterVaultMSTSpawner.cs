@@ -33,6 +33,9 @@ public class SplatterVaultMSTSpawner : MonoBehaviour
     [SerializeField] private string gameKey = "your_game_key_here";
     [SerializeField] private Region region = Region.NYC3;
 
+    [Tooltip("Optional area id, such as \"us-east\" or \"europe\" (see RegionArea): start new servers in the best available region of that area instead of Region, never outside it. Leave empty to use Region.")]
+    [SerializeField] private string regionArea = "";
+
     [Tooltip("Optional: claim a warm server from this server pool first (0 = always start a new server)")]
     [SerializeField] private int poolId = 0;
 
@@ -75,7 +78,10 @@ public class SplatterVaultMSTSpawner : MonoBehaviour
         if (sessionId == 0)
         {
             var request = new CreateSessionRequest { gameKey = gameKey, friendlyName = roomName };
-            request.SetRegion(region);
+            if (string.IsNullOrWhiteSpace(regionArea))
+                request.SetRegion(region);
+            else
+                request.SetRegionArea(regionArea); // the session's region says where it landed
             AddMasterAddress(request.AddCustomVariable);
             GameSession created = await sv.CreateCreditSessionAsync(request);
             sessionId = created.id;

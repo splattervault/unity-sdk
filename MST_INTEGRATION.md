@@ -40,7 +40,7 @@ var client = await SplatterVaultClient.CreateAsync(
     System.Environment.GetEnvironmentVariable("SV_API_KEY"));
 
 var request = new CreateSessionRequest { gameKey = "your_game_key", friendlyName = roomName };
-request.SetRegion(Region.NYC3);
+request.SetRegion(Region.NYC3);   // or request.SetRegionArea(RegionArea.UsEast): the best available region in that area
 request.AddCustomVariable("-mstMasterIp", masterPublicAddress);
 request.AddCustomVariable("-mstMasterPort", "5000");
 

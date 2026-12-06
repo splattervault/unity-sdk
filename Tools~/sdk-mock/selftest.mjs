@@ -84,7 +84,7 @@ async function call(method, path, { body, token, headers = {}, expect, label, ra
   }
   if (status !== 304) {
     const cc = res.headers.get("cache-control");
-    const expected = found.template === "/player-auth/keys" && status === 200 ? "private, max-age=300"
+    const expected = (found.template === "/player-auth/keys" || found.template === "/regions/areas") && status === 200 ? "private, max-age=300"
       : found.template === "/player-data/games/{game}/public" && status === 200 ? "public, max-age=30" : "no-store";
     ok(cc === expected, `${name}: Cache-Control ${cc} (expected ${expected})`);
   }
@@ -326,6 +326,22 @@ async function flow(mock) {
   await control("POST", "/fault", { match: "/store/me", method: "GET", status: 502, raw: "<html>bad gateway</html>" });
   const raw = await fetch(base + "/rest/store/me", { headers: { Authorization: "Bearer " + t } });
   ok(raw.status === 502 && (await raw.text()).startsWith("<html>") && raw.headers.get("content-type").startsWith("text/html"), "fault: raw non-JSON body");
+
+  console.log("11c. region areas (public; a game's own regions with an API key)");
+  const plainRes = await call("GET", "/regions/areas", { expect: 200 });
+  const plain = plainRes.json;
+  const ids = plain.areas.map((a) => a.id);
+  ok(ids.join() === "us-east,us-central,us-west,europe,southeast-asia,south-asia,oceania", "areas: the seven areas, in display order");
+  ok(!plain.areas.some((a) => a.regions.includes("VMIA")), "areas: no game, no Vultr city");
+  const anon = (await call("GET", "/regions/areas?gameKey=" + mock.test.gameKey, { expect: 200, label: "areas: gameKey without a key" })).json;
+  ok(JSON.stringify(anon) === JSON.stringify(plain), "areas: a private game without a key answers as no game");
+  const own = (await call("GET", "/regions/areas?gameKey=4242", { headers: { "X-API-Key": "sv_org_mock_key" }, expect: 200, label: "areas: gameKey with a key" })).json;
+  ok(own.areas[0].regions.join() === "NYC3,NYC1,TOR1,ATL1,VMIA", "areas: the game's own Vultr city with a key");
+  const pools = await call("GET", "/regions/areas?for=pools&gameKey=4242", { headers: { "X-API-Key": "sv_org_mock_key" }, expect: 200, label: "areas: for=pools" });
+  ok(!pools.json.areas.some((a) => a.regions.includes("VMIA")), "areas: pools never list a Vultr city");
+  await call("GET", "/regions/areas", { headers: { "If-None-Match": plainRes.headers.get("etag"), "Cache-Control": "max-age=0" }, expect: 304, label: "areas: 304" });
+  const bad = (await call("GET", "/regions/areas?for=servers", { expect: 400, label: "areas: bad for" })).json;
+  ok(bad.name === "BAD_REQUEST" && /sessions/.test(bad.message), "areas: 400 in the platform's shape");
 
   console.log("12. faults, expiry, sign-out, erase");
   await control("POST", "/fault", { match: "/store/me/purchases", times: 2, status: 503, retryAfter: 1 });
