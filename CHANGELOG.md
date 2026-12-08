@@ -5,6 +5,18 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0-preview.4] - 2026-12-08
+
+Player areas. Additive; server and tools code only (`SplatterVaultClient` and its models).
+
+### Added
+- `SplatterVaultClient.GetPlayerAreasAsync(IList<string> playerIps, IList<string> areas = null, onSuccess, onError)` (`POST /regions/player-areas`, sent with the API key): places 1 to 100 player IP addresses in region areas, to queue players by area. One `PlayerAreaInfo` (`ip`, `located`, `area`, `region`, `countryCode`) per address in `PlayerAreasResponse.players`, in request order; an address that cannot be placed has `located` false, the first listed area (us-east when none) and null `region` and `countryCode`. Input outside the limits (1 to 100 addresses, 1 to 7 non-blank area ids when given) throws `ArgumentException` before anything is sent. Rate limited to 120 requests a minute per caller (your key's organization, or your account), from any address; batch up to 100 addresses a call.
+- `SplatterVaultClient.GetPlayerAreaAsync(string playerIp, IList<string> areas = null, onSuccess, onError)`: the same for one address.
+- For a server or matchmaker with an org key, never a game build. README: "Queue players by area".
+
+### Tests
+- `PlayerAreaTests`: input checks, request body, answer fields. Mock (`Tools~/sdk-mock`) synced from the node SDK, with the new route.
+
 ## [4.0.0-preview.3] - 2026-12-06
 
 Region areas, and browser games (secure WebSockets). Both are additive and change server and tools code only (`SplatterVaultClient` and its models); the player services are unchanged.

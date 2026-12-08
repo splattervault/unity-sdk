@@ -49,7 +49,7 @@ The API key belongs on servers only (dedicated server builds, a backend, the Edi
 ## Package Info
 
 - Package name: `com.splattervault.sdk`
-- Version: 4.0.0-preview.3 (unreleased; 4.0.0-preview.2 is on OpenUPM)
+- Version: 4.0.0-preview.4 (unreleased; 4.0.0-preview.2 is on OpenUPM)
 - Unity requirement: 2020.2+ (`UnityWebRequest.Result`)
 - Runtime dependency: `com.unity.nuget.newtonsoft-json` 3.0.2 (declared in package.json; its DLL is auto-referenced, so the asmdef lists no reference)
 - Install via Unity Package Manager: `https://github.com/splattervault/unity-sdk.git` (a move to a `splattervault` GitHub org is planned: keep this URL identical in package.json, README, INSTALLATION and here so it is one find/replace)
@@ -104,6 +104,7 @@ All requests use API key authentication via `X-API-Key` header (not JWT Bearer t
 ### Regions
 
 - `GET /regions/areas?gameKey=&for=pools` — Region areas (`GetRegionAreasAsync`): `{ areas: [{ id, label, regions }] }`. Public; the `X-API-Key` header goes only with a `gameKey` and never with `for=pools` (`RegionAreasRequest` in Models.cs builds path + key decision, unit-tested), mirroring the Node SDK's `regions.areas`.
+- `POST /regions/player-areas` — Player areas (`GetPlayerAreasAsync`, `GetPlayerAreaAsync`): `{ playerIps, areas? }` → `{ players: [{ ip, located, area, region, countryCode }] }`. Sent WITH the key; server or matchmaker only (`PlayerAreasRequest` in Models.cs validates and builds the body, unit-tested). Mirrors the Node SDK `regions.playerAreas`.
 
 ### Game Configuration
 

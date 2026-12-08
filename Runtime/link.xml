@@ -41,6 +41,8 @@
     <type fullname="SplatterVault.SessionConnectionInstructions" preserve="all" />
     <type fullname="SplatterVault.RegionAreasResponse" preserve="all" />
     <type fullname="SplatterVault.RegionAreaInfo" preserve="all" />
+    <type fullname="SplatterVault.PlayerAreasResponse" preserve="all" />
+    <type fullname="SplatterVault.PlayerAreaInfo" preserve="all" />
     <type fullname="SplatterVault.AuthContext" preserve="all" />
     <type fullname="SplatterVault.MetaLinkStatus" preserve="all" />
     <type fullname="SplatterVault.MetaLoginResponse" preserve="all" />

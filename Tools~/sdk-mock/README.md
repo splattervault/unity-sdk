@@ -88,6 +88,13 @@ Regions (public): `GET /regions/areas` (`gameKey`, `for=sessions|pools`; `Cache-
 `for` is 400 `{ name: "BAD_REQUEST", message }`; with `--rate-limits`, 120 a minute per address, then the API's
 `429 { success: false, error }` with `X-RateLimit-*` and no `Retry-After`).
 
+Regions (keyed): `POST /regions/player-areas` (any `X-API-Key` or `Authorization` header counts as signed in; none is
+401). It reads `areas` as the API does (`US_EAST`, `us east` and `us-east` are the same area; one listed twice is
+400) and answers each address in request order. The mock has no GeoIP and **does not compute distance**: it places
+`203.0.113.x` in `us-east` (US) and `198.51.100.x` in `europe` (DE). A placed address is always `located: true`: its
+own area when listed, else the first listed area (the API answers the nearest listed one), with that area's first
+region. Any other address is not placed: `located: false`, the first listed area, `region` and `countryCode` null.
+
 **Not served** (404 `not_found`): every studio-backend operation (`orgApiKey`: `/player-auth/studio*`,
 `/store/studio/*`, `/studio-data/*`) and the platform operations (sessions, billing, server pools, and the other
 region routes such as `POST /regions/nearest`). Game clients must never call the org-key ones.
@@ -195,3 +202,6 @@ Faults: `POST /__mock/fault` with
 - Every other `/rest` path is 404 `not_found` (the API serves its platform routes there).
 - `GET /regions/areas` checks no API key (any `X-API-Key` counts as the test studio's; the API refuses an invalid
   one) and models one game's Vultr city; the API lists each game's own.
+- `POST /regions/player-areas` checks no key or token either, accepts any address string (the API refuses one that
+  is not IPv4 or IPv6), places only the two test ranges above, and computes no distance: a placed address whose own
+  area is not listed gets the first listed area, where the API gives the nearest listed one.

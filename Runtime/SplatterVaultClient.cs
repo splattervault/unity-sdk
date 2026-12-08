@@ -651,6 +651,71 @@ namespace SplatterVault
             }
         }
 
+        /// <summary>
+        /// Place players' IP addresses in region areas (POST /regions/player-areas, sent with the API key), to queue
+        /// them by area. For a server or matchmaker with an org key, never a game build: the key must not ship in a
+        /// client. Answers one entry per address, in request order; an address that cannot be placed has
+        /// <c>located</c> false, the first listed area (us-east when none) and null region and country.
+        /// Rate limited to 120 requests a minute per caller (your key's organization, or your account), from any
+        /// address: one call per player caps a matchmaker at about 2 lookups a second, so batch up to 100 addresses in
+        /// one call.
+        /// </summary>
+        /// <param name="playerIps">1 to 100 addresses (never stored).</param>
+        /// <param name="areas">Optional 1 to 7 area ids to choose from; null for all areas.</param>
+        /// <param name="onSuccess">Optional callback with the answer.</param>
+        /// <param name="onError">Optional callback with the error message (the exception is still thrown).</param>
+        /// <exception cref="ArgumentException">The input is outside those limits (nothing is sent).</exception>
+        public async Task<PlayerAreasResponse> GetPlayerAreasAsync(
+            IList<string> playerIps,
+            IList<string> areas = null,
+            Action<PlayerAreasResponse> onSuccess = null,
+            Action<string> onError = null)
+        {
+            try
+            {
+                PlayerAreasRequest.Validate(playerIps, areas);
+                string response = await PostAsync("/regions/player-areas", PlayerAreasRequest.ToJson(playerIps, areas));
+                PlayerAreasResponse result = Deserialize<PlayerAreasResponse>(response) ?? new PlayerAreasResponse();
+                if (result.players == null)
+                    result.players = new List<PlayerAreaInfo>();
+                onSuccess?.Invoke(result);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Place one player's IP address in a region area: <see cref="GetPlayerAreasAsync"/> for a single address.
+        /// For a server or matchmaker with an org key, never a game build. The same limit applies (120 requests a minute
+        /// per caller): one call per player caps a matchmaker at about 2 lookups a second, so batch up to 100 addresses
+        /// with <see cref="GetPlayerAreasAsync"/>.
+        /// </summary>
+        public async Task<PlayerAreaInfo> GetPlayerAreaAsync(
+            string playerIp,
+            IList<string> areas = null,
+            Action<PlayerAreaInfo> onSuccess = null,
+            Action<string> onError = null)
+        {
+            try
+            {
+                PlayerAreasResponse answer = await GetPlayerAreasAsync(new[] { playerIp }, areas);
+                if (answer.players.Count == 0)
+                    throw new Exception("The API answered no entry for the address");
+                PlayerAreaInfo result = answer.players[0];
+                onSuccess?.Invoke(result);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+                throw;
+            }
+        }
+
         #endregion
 
         #region Credits

@@ -683,6 +683,8 @@ new SplatterVaultClient(string apiKey, string baseUrl)
 | `CancelSessionScheduleAsync(session)` | `GameSession` | Cancel scheduled session |
 | `ClaimPoolServerAsync(poolId, request?)` | `PoolClaimResponse` | Claim a warm server from a server pool (see [Server Pools](#server-pools-claim-a-warm-server)) |
 | `GetRegionAreasAsync(gameKey?, forPools?)` | `RegionAreasResponse` | List the region areas with their regions (public route; the key is sent only with a `gameKey`, see [Regions and areas](#regions-and-areas)) |
+| `GetPlayerAreasAsync(playerIps, areas?)` | `PlayerAreasResponse` | Place 1 to 100 IP addresses in region areas (server or matchmaker with an org key only, see [Queue players by area](#queue-players-by-area)) |
+| `GetPlayerAreaAsync(playerIp, areas?)` | `PlayerAreaInfo` | The same for one address |
 | `GetCreditBalanceAsync()` | `CreditBalance` | Get personal credit balance |
 | `GetCreditStatsAsync()` | `CreditStats` | Get detailed credit stats |
 | `GetSubscriptionAsync()` | `SubscriptionDetails` | Get subscription info |
@@ -868,6 +870,22 @@ RegionAreasResponse poolAreas = await client.GetRegionAreasAsync(forPools: true)
 ```
 
 `GET /regions/areas` is a public route, limited to 120 requests a minute per calling address; the answer may be kept for 5 minutes. With a `gameKey` the client sends your API key (games are private by default, and the key shows the regions your game may use); without one, and with `forPools: true`, it sends no key.
+
+### Queue players by area
+
+Place players' IP addresses in region areas, to queue them by area before you start a server. **For a server or matchmaker with an org key only, never a game build**: the call sends your API key, which must not ship in a client.
+
+```csharp
+PlayerAreasResponse answer = await client.GetPlayerAreasAsync(new[] { "203.0.113.5", "198.51.100.7" });
+foreach (PlayerAreaInfo p in answer.players)
+    Debug.Log($"{p.ip}: {p.area} (located: {p.located}, region: {p.region}, country: {p.countryCode})");
+
+PlayerAreaInfo one = await client.GetPlayerAreaAsync("203.0.113.5", areas: new[] { "us-east", "europe" });
+```
+
+`GetPlayerAreasAsync` takes 1 to 100 addresses (never stored) and, optionally, 1 to 7 area ids to choose from; it answers one entry per address, in request order. An address that cannot be placed has `located` false, the first listed area (us-east when none) and null `region` and `countryCode`. Input outside those limits throws `ArgumentException` before anything is sent. Errors: 400 for bad input, 401 without a valid key, 429 over 120 requests a minute.
+
+The limit is 120 requests a minute per caller (your key's organization, or your account), from any address, not per calling address. One call per player caps a matchmaker at about 2 lookups a second, so batch up to 100 addresses in one `GetPlayerAreasAsync` call. On a 429, wait for the window to end (at most a minute) or batch.
 
 ## Error Handling (SplatterVaultClient)
 

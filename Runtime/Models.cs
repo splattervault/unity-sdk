@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace SplatterVault
 {
@@ -123,6 +124,52 @@ namespace SplatterVault
         internal static bool SendsApiKey(string gameKey, bool forPools)
         {
             return gameKey != null && !forPools;
+        }
+    }
+
+    /// <summary>
+    /// What <see cref="SplatterVaultClient.GetPlayerAreasAsync"/> checks and sends for POST /regions/player-areas
+    /// (kept free of UnityEngine so the unit tests check it). Server or matchmaker code with an org key only.
+    /// </summary>
+    internal static class PlayerAreasRequest
+    {
+        /// <summary>The most addresses one call may carry.</summary>
+        internal const int MaxIps = 100;
+
+        /// <summary>The most areas one call may list.</summary>
+        internal const int MaxAreas = 7;
+
+        /// <summary>Throws ArgumentException unless the input is one the API accepts (checked before anything is sent).</summary>
+        internal static void Validate(IList<string> playerIps, IList<string> areas)
+        {
+            if (playerIps == null || playerIps.Count == 0)
+                throw new ArgumentException("playerIps must hold at least one address", nameof(playerIps));
+            if (playerIps.Count > MaxIps)
+                throw new ArgumentException("playerIps holds at most " + MaxIps + " addresses", nameof(playerIps));
+            foreach (string ip in playerIps)
+            {
+                if (string.IsNullOrWhiteSpace(ip))
+                    throw new ArgumentException("playerIps must not hold a null or blank address", nameof(playerIps));
+            }
+
+            if (areas == null)
+                return;
+            if (areas.Count == 0 || areas.Count > MaxAreas)
+                throw new ArgumentException("areas must hold 1 to " + MaxAreas + " area ids (or be null)", nameof(areas));
+            foreach (string area in areas)
+            {
+                if (string.IsNullOrWhiteSpace(area))
+                    throw new ArgumentException("areas must not hold a null or blank area id", nameof(areas));
+            }
+        }
+
+        /// <summary>The request body; <c>areas</c> is left out when null.</summary>
+        internal static string ToJson(IList<string> playerIps, IList<string> areas)
+        {
+            var body = new JObject { ["playerIps"] = new JArray(playerIps) };
+            if (areas != null)
+                body["areas"] = new JArray(areas);
+            return body.ToString(Formatting.None);
         }
     }
 
@@ -1055,6 +1102,40 @@ namespace SplatterVault
     {
         /// <summary>The areas, in display order. An area with no region to use is left out.</summary>
         public List<RegionAreaInfo> areas;
+    }
+
+    /// <summary>
+    /// Answer from POST /regions/player-areas (<see cref="SplatterVaultClient.GetPlayerAreasAsync"/>): one entry per
+    /// address asked about, in request order.
+    /// </summary>
+    [Serializable]
+    public class PlayerAreasResponse
+    {
+        /// <summary>One entry per address, in request order. Never null from the client.</summary>
+        public List<PlayerAreaInfo> players;
+    }
+
+    /// <summary>Where one player's address was placed.</summary>
+    [Serializable]
+    public class PlayerAreaInfo
+    {
+        /// <summary>The address as sent.</summary>
+        public string ip;
+
+        /// <summary>
+        /// False when the address could not be placed (private, reserved or unknown). A malformed address gets no entry:
+        /// the whole call is refused with 400.
+        /// </summary>
+        public bool located;
+
+        /// <summary>The area to queue the player in. An unplaced address gets the first area listed (us-east when none).</summary>
+        public string area;
+
+        /// <summary>The player's nearest region code such as "NYC3", or null when not located.</summary>
+        public string region;
+
+        /// <summary>Two-letter country code, or null when not located.</summary>
+        public string countryCode;
     }
 
     /// <summary>
