@@ -56,6 +56,24 @@ namespace SplatterVault.Core
         /// (status 0): it was not kept (its refresh token was ended). The later one stands.
         /// </summary>
         public const string SupersededCode = "superseded";
+        /// <summary>
+        /// Sign in with SplatterVault: the player declined the game on the SplatterVault website (status 400). Nothing
+        /// changed on this device. Start again only when the player asks.
+        /// </summary>
+        public const string AccessDeniedCode = "access_denied";
+        /// <summary>
+        /// Sign in with SplatterVault: the code ran out before the player approved it, or it was already used (status
+        /// 400 from the API; status 0 when the SDK stopped waiting at the code's expiry, nothing sent). Nothing changed on
+        /// this device: show a new code (call the sign-in again).
+        /// </summary>
+        public const string ExpiredTokenCode = "expired_token";
+        /// <summary>
+        /// A SplatterVault sign-in could not be renewed because the game has Sign in with SplatterVault switched off for
+        /// now (status 403, from a refresh or a restore). Not final: the sign-in and its refresh token are kept, and the
+        /// same refresh token renews again once the studio switches it back on. Try again later; only
+        /// <c>refresh_invalid</c> ends a sign-in.
+        /// </summary>
+        public const string SignInPausedCode = "sign_in_paused";
 
         public SvApiException(int status, string errorCode, string message, JToken details = null,
             TimeSpan? retryAfter = null, string errorName = null, JToken errors = null, Exception inner = null)
@@ -86,6 +104,9 @@ namespace SplatterVault.Core
 
         /// <summary>The answer's <c>Retry-After</c>: do not send this request again sooner.</summary>
         public TimeSpan? RetryAfter { get; }
+
+        /// <summary>The refusal's JSON body as answered (never a token or proof: refusals carry none), or null.</summary>
+        internal JObject Answer { get; private set; }
 
         /// <summary>No answer arrived (network failure or timeout).</summary>
         public bool IsNetworkError => Status == 0 && (ErrorCode == NetworkErrorCode || ErrorCode == TimeoutCode);
@@ -181,7 +202,7 @@ namespace SplatterVault.Core
             if (code == null && response.Status >= 300 && response.Status < 400)
                 message = "The API answered with a redirect (HTTP " + response.Status.ToString(CultureInfo.InvariantCulture) +
                           "). The SDK never follows redirects (a player token or secret must not travel to another address): check BaseUrl.";
-            return new SvApiException(response.Status, code, message, details, retryAfter, name, errors);
+            return new SvApiException(response.Status, code, message, details, retryAfter, name, errors) { Answer = body };
         }
 
         /// <summary>The SDK's exception for a transport failure (no answer).</summary>

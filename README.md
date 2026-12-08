@@ -2,7 +2,7 @@
 
 Official Unity SDK for the SplatterVault platform, in two parts:
 
-- **Game clients** (`SvPlayers`, SDK 4.0): sign players in (Meta Quest, Steam, Xsolla, PlayFab, Supabase, SplatterVault email accounts, guests), keep their saves and settings (player data), and run your store (currencies, catalog, inventory, purchases). No API key: see [Players: sign-in, data and store](#players-sign-in-data-and-store).
+- **Game clients** (`SvPlayers`, SDK 4.0): sign players in (Meta Quest, Steam, Xsolla, PlayFab, Supabase, Sign in with SplatterVault, SplatterVault email accounts, guests), keep their saves and settings (player data), and run your store (currencies, catalog, inventory, purchases). No API key: see [Players: sign-in, data and store](#players-sign-in-data-and-store).
 - **Servers and tools** (`SplatterVaultClient`, with an API key): create and manage dedicated game servers. Supports credit-based and subscription-based sessions, organization billing, dynamic game configuration, server pools and Master Server Toolkit integration.
 
 ## Installation
@@ -59,12 +59,16 @@ using SplatterVault.Players;  // SvPlayers
 
 var players = new SvPlayers(123);                  // one per game, kept for the whole session
 
-if (!await players.Auth.RestoreAsync())            // the LAST way in on this device: email (refresh token) or its guest
+if (!await players.Auth.RestoreAsync())            // the LAST way in on this device: email or SplatterVault (refresh token), or its guest
 {
     var last = await players.Auth.GetLastSignInMethodAsync(); // "steam", "meta", ... or null (first launch, signed out)
     // Show your sign-in screen. A platform player is signed in with that platform again, never swapped for the guest.
     if (last == null) await players.Auth.SignInAsGuestAsync(); // e.g. first launch: a guest on this device
 }
+
+// Sign in with SplatterVault: the player approves the game on splattervault.com/activate with a code you show
+var cancel = new CancellationTokenSource();                              // your "Cancel" button calls cancel.Cancel()
+await players.Auth.SignInWithSplatterVaultAsync(code => ShowCode(code.UserCode, code.VerificationUri), cancel.Token);
 
 // SplatterVault email accounts
 await players.Auth.RequestEmailCodeAsync("nova@example.com");             // always answers; 1 a minute
@@ -82,6 +86,7 @@ await players.Auth.SignInWithStudioTokenAsync(tokenFromYourBackend);     // your
 
 | `players.Auth` | Route |
 |---|---|
+| `SignInWithSplatterVaultAsync(onCode, ct)` | `POST /player-auth/splattervault/activation`, then `/activation/poll` until the player approves (see below) |
 | `GetMeAsync()`, `EraseMeAsync()` | `GET` / `DELETE /player-auth/me` (erasing deletes everything kept about the player) |
 | `LinkMetaAsync`, `LinkSteamAsync`, `LinkXsollaAsync`, `LinkPlayFabAsync`, `LinkSupabaseAsync`, `UnlinkAsync(provider)` | `POST` / `DELETE /player-auth/link/:provider` |
 | `RequestLinkEmailCodeAsync(email)`, `AddEmailAsync(email, code, password?)` | add an email (a guest keeps its player) |
@@ -91,11 +96,11 @@ await players.Auth.SignInWithStudioTokenAsync(tokenFromYourBackend);     // your
 | `CreateGuestAsync(displayName, replaceExistingGuest)`, `SignInWithDeviceAsync()`, `HasGuestOnDeviceAsync()`, `ForgetGuestOnDeviceAsync()` | guests |
 | `RestoreAsync()`, `GetLastSignInMethodAsync()`, `RetrySavingSecretsAsync()` | start-up; events `SignedIn`, `SignedOut`, `SignInRequired`, `StorageFailed` |
 
-**Restoring a sign-in.** `RestoreAsync` signs back in the way the player last signed in on this device, and nothing else: an email sign-in with that player's own refresh token, a guest with its device secret (only the guest that last signed in). Refresh tokens and guest secrets are stored with the player they belong to; one of another player (for example left behind because a delete failed) is never used, also not to renew a session, and is deleted again. Two `SignInAsGuestAsync` calls at once share one sign-in, so a first launch never makes two guests. After a Meta, Steam, Xsolla, PlayFab, Supabase or studio sign-in it answers false even when a guest secret is stored, and after `SignOutAsync` it answers false: the guest stays on the device for an explicit `SignInAsGuestAsync`, but the SDK never signs a different player in by itself. Offline it throws `network_error`, and with unreadable storage `storage_unreadable`.
+**Restoring a sign-in.** `RestoreAsync` signs back in the way the player last signed in on this device, and nothing else: an email or SplatterVault sign-in with that player's own refresh token, a guest with its device secret (only the guest that last signed in). Refresh tokens and guest secrets are stored with the player they belong to; one of another player (for example left behind because a delete failed) is never used, also not to renew a session, and is deleted again. Two `SignInAsGuestAsync` calls at once share one sign-in, so a first launch never makes two guests. After a Meta, Steam, Xsolla, PlayFab, Supabase or studio sign-in it answers false even when a guest secret is stored, and after `SignOutAsync` it answers false: the guest stays on the device for an explicit `SignInAsGuestAsync`, but the SDK never signs a different player in by itself. Offline it throws `network_error`, and with unreadable storage `storage_unreadable`.
 
-**Tokens.** The player token (1 hour) lives in memory only: `players.Auth.PlayerToken`, for your own game servers to check offline (`GET /rest/player-auth/keys`). Never log or store it. The refresh token of an email sign-in (`svpr1_…`) and a guest's device secret (`svpd1_…`, its only copy) go straight to the device's secure storage and are never handed to your code.
+**Tokens.** The player token (1 hour) lives in memory only: `players.Auth.PlayerToken`, for your own game servers to check offline (`GET /rest/player-auth/keys`). Never log or store it. The refresh token of an email or SplatterVault sign-in (`svpr1_…`) and a guest's device secret (`svpd1_…`, its only copy) go straight to the device's secure storage and are never handed to your code.
 
-The SDK renews a token by itself where it can: an email sign-in with its refresh token, a guest with its device secret. Expiry is counted on this device's clocks (the token's lifetime, kept within 60 s to 24 h, from when the sign-in was sent; due on either the wall clock or a monotonic one), so a phone whose clock is hours off, or is set during a refresh, neither refreshes before every request nor waits past expiry. It renews two minutes before the token runs out (at most every half lifetime), and after a `401 token_expired` it renews once and sends the request once more. Only one refresh runs at a time (requests that need one wait for it), and the new refresh token is saved before the new player token is used: a refresh token works once, and two refreshes of the same one would end the sign-in. Meta, Steam, Xsolla, PlayFab, Supabase and studio sign-ins have no refresh token: when their token runs out the SDK raises `SignInRequired`, and calls `Reauthenticate` if you set it:
+The SDK renews a token by itself where it can: an email or SplatterVault sign-in with its refresh token, a guest with its device secret. Expiry is counted on this device's clocks (the token's lifetime, kept within 60 s to 24 h, from when the sign-in was sent; due on either the wall clock or a monotonic one), so a phone whose clock is hours off, or is set during a refresh, neither refreshes before every request nor waits past expiry. It renews two minutes before the token runs out (at most every half lifetime), and after a `401 token_expired` it renews once and sends the request once more. Only one refresh runs at a time (requests that need one wait for it), and the new refresh token is saved before the new player token is used: a refresh token works once, and two refreshes of the same one would end the sign-in. Meta, Steam, Xsolla, PlayFab, Supabase and studio sign-ins have no refresh token: when their token runs out the SDK raises `SignInRequired`, and calls `Reauthenticate` if you set it:
 
 ```csharp
 players.Auth.Reauthenticate = async (info, ct) =>
@@ -106,7 +111,35 @@ players.Auth.Reauthenticate = async (info, ct) =>
 players.Auth.SignInRequired += info => ShowSignIn(info.Reason);   // TokenExpired, RefreshInvalid, PlayerDeleted, ...
 ```
 
-**Rotating refresh tokens: the trade-off.** Each refresh token works once and the answer carries the next one; a lost answer may be resent with the same token only within 30 seconds. The SDK keeps every resend inside that window (8-second sends, no new send after 25 s, the next token saved before it is used). But if the game quits (or the phone dies) after the API took a refresh token and before the new one was saved, and the game starts again more than 30 seconds later, that email sign-in has ended: the player signs in again (`refresh_invalid`, `SignInRequired` with `RefreshInvalid`). Nothing else is lost.
+#### Sign in with SplatterVault
+
+Players who have a SplatterVault account sign in without typing anything in the game: it shows a short code, and they approve the game at `https://splattervault.com/activate` on any phone or computer (an RFC 8628 device sign-in). Switch on **Sign in with SplatterVault** on your game's Sign-in tab.
+
+```csharp
+using var cancel = new CancellationTokenSource();          // the screen's "Cancel" button: cancel.Cancel()
+try
+{
+    var result = await players.Auth.SignInWithSplatterVaultAsync(code =>
+    {
+        // Called once. Show both, large; a QR code of code.VerificationUriComplete (the page with the code filled in)
+        // suits consoles and headsets. code.ExpiresIn: seconds the code lasts (600).
+        ShowCode(code.UserCode, code.VerificationUri);
+    }, cancel.Token);
+    // result.Method == SvProviders.SplatterVault; renewed by itself and restored at the next launch, like email.
+}
+catch (OperationCanceledException) { /* the player cancelled */ }
+catch (SvApiException e) when (e.ErrorCode == SvApiException.AccessDeniedCode) { /* they declined on the website */ }
+catch (SvApiException e) when (e.ErrorCode == SvApiException.ExpiredTokenCode) { /* the code ran out: offer a new one */ }
+```
+
+- **What the game gets:** a player of your studio (the same one every time this SplatterVault account signs in again, also to your organization's other games), and the SplatterVault display name only if the player chooses to share it. Never their email or their account.
+- **Waiting.** The SDK asks the API whether the player approved at the interval the API sets (5 s); after a `slow_down` 5 s more from then on (or the longer interval that answer names); after a request without an answer, 408, 429 or 5xx a wait that doubles with each such failure in a row (10, 20, 40, then at most 60 s; never shorter than the interval, never sooner than `Retry-After`). It sends no ask that would land at the code's end (the API could only answer `slow_down`). The Godot and Unreal SDKs poll by the same rules. The start is never sent twice by the SDK. Nothing changes until the player approves: a player already signed in stays signed in (and is renewed) while the code is on screen. It ends with `access_denied` (declined), `expired_token` (the code ran out or was already used: status 400 from the API, or status 0 when the SDK stopped at the code's expiry without asking again), `OperationCanceledException` (your token: at once, also while an ask is on its way; an approval that ask brings is signed out on the server), or `superseded` (at once, also while it waits between two asks) when a sign-in the game asked for is accepted, or the game signs out, erases the player or calls `SignInWithSplatterVaultAsync` again meanwhile (that one stands). A session the API ends meanwhile does not end the wait.
+- **Secrets.** The code on screen is not secret. The device code that fetches the sign-in stays in the method's memory: never logged, never stored, so after a restart the player starts over. If the approved answer is lost (no connection at that moment), the next ask answers `expired_token`: show a new code.
+- **Afterwards** it is renewable like an email sign-in: its refresh token is in secure storage with the player it belongs to, `RestoreAsync` signs it back in, `GetLastSignInMethodAsync()` answers `"splattervault"`. When the player disconnects your game in their SplatterVault account settings, the next renewal fails with `refresh_invalid` and `SignInRequired` is raised (`RefreshInvalid`, method `splattervault`). While the studio has Sign in with SplatterVault switched off for the game, renewals answer 403 `sign_in_paused` (`SvApiException.SignInPausedCode`): not final. The refresh token is kept, nobody is signed out, the current token keeps working until it runs out (then requests and `RestoreAsync` throw `sign_in_paused`), and the same refresh token renews once it is switched back on: retry later. `UnlinkAsync(SvProviders.SplatterVault)` removes the link from inside the game (refused with `last_identity` when it is the player's only way in): the API ends every SplatterVault sign-in of the player, and the account's next sign-in makes a new player; when this device is signed in with it, its refresh token is deleted at once (the player token lasts until it runs out). `RemoveEmailAsync` likewise ends every refresh-token sign-in of the player, SplatterVault ones too.
+- **Meta Quest:** opening a browser leaves VR. Show the code and the address (or a QR code) instead of `Application.OpenURL`.
+- **Testing:** the local mock (`Tools~/sdk-mock`) approves, declines or expires a code with `POST /__mock/activation/approve|deny|expire {"userCode": "..."}`; start it with `--activation-interval 1` for fast polls.
+
+**Rotating refresh tokens: the trade-off.** Each refresh token works once and the answer carries the next one; a lost answer may be resent with the same token only within 30 seconds. The SDK keeps every resend inside that window (8-second sends, no new send after 25 s, the next token saved before it is used). But if the game quits (or the phone dies) after the API took a refresh token and before the new one was saved, and the game starts again more than 30 seconds later, that email or SplatterVault sign-in has ended: the player signs in again (`refresh_invalid`, `SignInRequired` with `RefreshInvalid`). Nothing else is lost.
 
 **A sign-in or sign-out by the game always wins** over a renewal or a `RestoreAsync` still in flight: when its answer comes back after the game signed out or signed someone else in, the SDK does not use it (it never brings a signed-out player back or replaces the newer player) and ends that answer's refresh token on the server. Every player request is sent only as the player who was signed in when it was called.
 
@@ -170,9 +203,9 @@ await players.Store.SyncMetaPurchasesAsync();                          // Quest 
 
 ### Errors, retries and limits
 
-Every failure is an `SvApiException`: `Status`, `ErrorCode` (the API's `error`, such as `token_expired`, `insufficient_funds`, `version_conflict`), `Message` (a sentence to log or show), `Details`, `RetryAfter`, `IsTransient`, `IsOutcomeUnknown` (a write that may have been applied: see Player data and Store), `IsPending` and `IdempotencyKey` (store changes). **Act on `ErrorCode`, never on `Message`.** An answer without a code (an unknown route) has `ErrorCode == null` and its `ErrorName`. `Status == 0` means no HTTP answer came with it: the SDK codes `network_error`, `timeout` (sent, no answer), `not_signed_in`, `player_changed`, `change_in_progress`, `superseded` (a sign-in overtaken by a later sign-in or sign-out while it was saved) and `storage_unreadable` (nothing sent), and `token_expired` repeated by the SDK for a token the API already refused (nothing sent, so a dead sign-in never spends the 60-a-minute budget).
+Every failure is an `SvApiException`: `Status`, `ErrorCode` (the API's `error`, such as `token_expired`, `insufficient_funds`, `version_conflict`), `Message` (a sentence to log or show), `Details`, `RetryAfter`, `IsTransient`, `IsOutcomeUnknown` (a write that may have been applied: see Player data and Store), `IsPending` and `IdempotencyKey` (store changes). **Act on `ErrorCode`, never on `Message`.** An answer without a code (an unknown route) has `ErrorCode == null` and its `ErrorName`. `Status == 0` means no HTTP answer came with it: the SDK codes `network_error`, `timeout` (sent, no answer), `not_signed_in`, `player_changed`, `change_in_progress`, `superseded` (a sign-in overtaken by a later sign-in or sign-out while it was saved, or while a SplatterVault sign-in waited for approval), `expired_token` (a SplatterVault code that ran out while the SDK waited) and `storage_unreadable` (nothing sent), and `token_expired` repeated by the SDK for a token the API already refused (nothing sent, so a dead sign-in never spends the 60-a-minute budget).
 
-- The SDK sends a request again by itself only when that cannot do anything twice: reads, store changes (same key, byte-identical body) and a refresh within the API's 30-second resend window, after transient failures (no answer, 408, 429, 500, 502, 503, 504); data writes with `ifVersion` everywhere only after 408, 429 or 503. Up to 3 sends, backing off from 0.5 s. A `Retry-After` is always honoured; one over 10 s is not waited out but handed to you in `RetryAfter`. Sign-ins, email codes, new guests, account changes, the Meta purchase check and other data writes are never repeated by the SDK, and a refused proof (`proof_invalid`) is never sent again. Tune it with `SvPlayersOptions.RetryPolicy`.
+- The SDK sends a request again by itself only when that cannot do anything twice: reads, store changes (same key, byte-identical body) and a refresh within the API's 30-second resend window, after transient failures (no answer, 408, 429, 500, 502, 503, 504); data writes with `ifVersion` everywhere only after 408, 429 or 503. Up to 3 sends, backing off from 0.5 s. A `Retry-After` is always honoured; one over 10 s is not waited out but handed to you in `RetryAfter`. Sign-ins, email codes, new guests, account changes, the Meta purchase check and other data writes are never repeated by the SDK, and a refused proof (`proof_invalid`) is never sent again. A SplatterVault sign-in's asks are the one loop of its own: at the API's interval, never repeated by the retry rules. Tune it with `SvPlayersOptions.RetryPolicy`.
 - A player token has **60 requests a minute** across all routes. Never poll: read on demand (game data is ETag-cached).
 - **No redirects, no plain HTTP.** The SDK never follows a redirect (a 3xx is an error, never repeated), so a player token, password or guest secret cannot travel to another address. `BaseUrl` must be `https://`, or `http://` on a loopback host (localhost, 127.0.0.1, ::1); `AllowInsecureHttp` (development only, off by default) allows other `http://` hosts.
 
@@ -197,7 +230,7 @@ Plug in your own with `new SvPlayers(new SvPlayersOptions { GameId = 123, Secure
 
 ### Samples and tests
 
-Package Manager > SplatterVault SDK > Samples: **Player Accounts** (guest and email sign-in UI), **Player Data** (save and load with versions), **Store** (buy, use, history, resume) and **Platform Sign-in** (Meta Quest and Steam; compiled only with the `SV_META_PLATFORM` or `STEAMWORKS_NET` / `SV_STEAMWORKS` scripting define, so they build without those SDKs).
+Package Manager > SplatterVault SDK > Samples: **Player Accounts** (guest, email and Sign in with SplatterVault UI), **Player Data** (save and load with versions), **Store** (buy, use, history, resume) and **Platform Sign-in** (Meta Quest and Steam; compiled only with the `SV_META_PLATFORM` or `STEAMWORKS_NET` / `SV_STEAMWORKS` scripting define, so they build without those SDKs).
 
 The engine-free core (`Core/`, assembly `SplatterVault.Core`) has unit tests that run without Unity or a server: `cd "Tests~/SplatterVault.Core.Tests" && dotnet test`.
 

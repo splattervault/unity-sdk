@@ -12,10 +12,10 @@ namespace SplatterVault.Players
     /// <summary>
     /// Player sign-in and the player's account (<c>/rest/player-auth/*</c>).
     /// <para><b>Tokens.</b> The player token (1 hour) lives in memory only (<see cref="PlayerToken"/>). The refresh
-    /// token of an email sign-in and a guest's device secret go to secure storage and are never handed out. Every
-    /// player request carries the token; when it runs out the SDK renews it by itself where it can: an email
-    /// sign-in with its refresh token (one refresh at a time; the new refresh token is saved before the new player
-    /// token is used), a guest with this device's secret. Other sign-ins (Meta, Steam, Xsolla, PlayFab, Supabase,
+    /// token of an email or SplatterVault sign-in and a guest's device secret go to secure storage and are never handed
+    /// out. Every player request carries the token; when it runs out the SDK renews it by itself where it can: an
+    /// email or SplatterVault sign-in with its refresh token (one refresh at a time; the new refresh token is saved
+    /// before the new player token is used), a guest with this device's secret. Other sign-ins (Meta, Steam, Xsolla, PlayFab, Supabase,
     /// your backend) need a fresh proof: the SDK raises <see cref="SignInRequired"/> and, when
     /// <see cref="Reauthenticate"/> is set, awaits it and sends the request again once.</para>
     /// <para><b>Expiry</b> is measured on this device's clock: the token's lifetime (its <c>exp</c> minus its
@@ -34,6 +34,16 @@ namespace SplatterVault.Players
         private static readonly TimeSpan MinLifetime = TimeSpan.FromSeconds(60);
         private static readonly TimeSpan MaxLifetime = TimeSpan.FromHours(24);
         private static readonly TimeSpan ClockMargin = TimeSpan.FromSeconds(5);
+        /// <summary>SplatterVault sign-in: the poll interval when the API names none, and RFC 8628's slow_down step.</summary>
+        private static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan SlowDownStep = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan MinPollInterval = TimeSpan.FromSeconds(1);
+        /// <summary>As the API: the interval may grow up to the code's lifetime (the wait never passes the code's expiry).</summary>
+        private static readonly TimeSpan MaxPollInterval = TimeSpan.FromMinutes(10);
+        /// <summary>The longest back-off after an ask without an answer (unless the interval or Retry-After is longer).</summary>
+        private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(60);
+        private static readonly TimeSpan DefaultActivationLifetime = TimeSpan.FromMinutes(10);
+        private static readonly TimeSpan MaxActivationLifetime = TimeSpan.FromHours(1);
 
         private readonly SvPlayers _sv;
         private readonly TimeSpan _renewLead;
@@ -53,6 +63,17 @@ namespace SplatterVault.Players
         /// arrives under another epoch is not accepted (rule 11 of the cross-SDK rules).
         /// </summary>
         private long _epoch;
+        /// <summary>
+        /// Bumped only by what the game itself does: a sign-in it asked for, a sign-out, an erase (never by a renewal,
+        /// nor by a session the API ended). A SplatterVault sign-in waits minutes for the player's approval: it ends
+        /// (<c>superseded</c>) when this moves meanwhile, and it never moves <see cref="_epoch"/> before its answer is
+        /// accepted, so the current player's renewals keep working while the player approves.
+        /// </summary>
+        private long _generation;
+        /// <summary>SplatterVault sign-ins started so far: a newer one ends the one still waiting (<c>superseded</c>).</summary>
+        private long _activations;
+        /// <summary>The stop of the SplatterVault sign-in waiting for approval, or null: cancelled to wake it at once.</summary>
+        private CancellationTokenSource _activationStop;
         private string _lastMethod;
         private string _deadToken;
         private bool _deviceRejected;
@@ -195,13 +216,15 @@ namespace SplatterVault.Players
         // ─── restore ────────────────────────────────────────────────────────────────────────────────────────────
 
         /// <summary>
-        /// Signs the player back in without asking them, the way they signed in last on this device: an email
-        /// sign-in with its stored refresh token, a guest with this device's secret. Never another player: after
+        /// Signs the player back in without asking them, the way they signed in last on this device: an email or
+        /// SplatterVault sign-in with its stored refresh token, a guest with this device's secret. Never another player: after
         /// a Meta, Steam, Xsolla, PlayFab, Supabase or studio sign-in, or a sign-out, this answers false even when a
         /// guest is stored (sign in with that platform again: <see cref="GetLastSignInMethodAsync"/> says which).
         /// False also when nothing is stored or the API refused it. A network failure throws
         /// (<see cref="SvApiException.IsNetworkError"/>), and unreadable storage throws <c>storage_unreadable</c>,
-        /// so "offline" or "storage locked" is never "signed out".
+        /// so "offline" or "storage locked" is never "signed out". A SplatterVault sign-in while the game has Sign in with
+        /// SplatterVault switched off throws <see cref="SvApiException.SignInPausedCode"/>: its refresh token is kept
+        /// and a later restore signs it in once the studio switches it back on.
         /// </summary>
         public async Task<bool> RestoreAsync(CancellationToken ct = default(CancellationToken))
         {
@@ -212,11 +235,11 @@ namespace SplatterVault.Players
             var last = await ReadLastSignInAsync(true);
             if (last == null || last.Method == null) return false; // nobody signed in here, or they signed out
             var method = last.Method;
-            if (method == SvProviders.Email)
+            if (HasRefreshToken(method))
             {
                 // Only that player's own refresh token (see UsableRefreshTokenAsync).
                 if (await UsableRefreshTokenAsync(s, last, epoch) == null) return false;
-                var token = await _quietRenew.RunAsync(() => RenewQuietCoreAsync(s?.Token, RenewMode.RefreshOnly, epoch), ct);
+                var token = await _quietRenew.RunAsync(() => RenewQuietCoreAsync(s?.Token, RenewMode.RefreshOnly, epoch, method), ct);
                 return token != null && Epoch == epoch;
             }
             if (method != SvProviders.Device) return false;
@@ -382,6 +405,264 @@ namespace SplatterVault.Players
             return Profile(answer);
         }
 
+        // ─── SplatterVault accounts ─────────────────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// Sign in with SplatterVault: the player approves this game on the SplatterVault website, on any phone or
+        /// computer, with a short code the game shows. No keyboard needed in the game, and no password ever reaches it.
+        /// <para><paramref name="onCode"/> is called once, as soon as the code is made: show
+        /// <see cref="SvActivationCode.UserCode"/> and <see cref="SvActivationCode.VerificationUri"/> (and a QR code or
+        /// link of <see cref="SvActivationCode.VerificationUriComplete"/> where it helps; on Meta Quest, opening a
+        /// browser leaves VR). The SDK then asks the API whether the player approved, by the polling rules every
+        /// SplatterVault engine SDK shares: at the interval the API sets (5 s); after <c>slow_down</c> 5 s more from then
+        /// on, or the longer interval the answer names; after no answer, 408, 429 or 5xx a wait that doubles with each
+        /// such failure in a row (10, 20, 40, then at most 60 s; never shorter than the interval, never sooner than
+        /// Retry-After); and no ask that would land at the code's end (it could only be answered <c>slow_down</c>). Until:</para>
+        /// <list type="bullet">
+        /// <item>the player approves: the answer is taken like an email sign-in (its refresh token is saved with the
+        /// player before the token is used; renewed by itself, restored by <see cref="RestoreAsync"/>), and returned;</item>
+        /// <item>the player declines: <see cref="SvApiException"/> <c>access_denied</c>;</item>
+        /// <item>the code runs out, or was already used: <c>expired_token</c> (show a new code: call this again);</item>
+        /// <item><paramref name="ct"/> fires (your "Cancel" button): <see cref="OperationCanceledException"/> at once,
+        /// also while an ask is on its way (that ask is not aborted: an approval it brings is signed out on the
+        /// server);</item>
+        /// <item>the game signs someone in, signs out, erases the player, or calls this again meanwhile:
+        /// <c>superseded</c> (that one stands). A session the API ends meanwhile does not end the wait.</item>
+        /// </list>
+        /// <para>Until the player approves, nothing changes: a player already signed in stays signed in and is
+        /// renewed as usual. The game gets a player id for this studio, and the SplatterVault display name only when
+        /// the player chooses to share it; never their email or account. The start is sent once (never repeated by
+        /// the SDK); the code itself is display-only, and the secret that fetches the sign-in stays in memory, never
+        /// logged or stored: after a restart, start over.</para>
+        /// </summary>
+        /// <param name="onCode">Shows the code (called once, on the calling thread's context). If it throws, the sign-in
+        /// stops with that exception.</param>
+        /// <param name="ct">Stops waiting for the player.</param>
+        public async Task<SvSignInResult> SignInWithSplatterVaultAsync(Action<SvActivationCode> onCode,
+            CancellationToken ct = default(CancellationToken))
+        {
+            if (onCode == null) throw new ArgumentNullException(nameof(onCode));
+            ct.ThrowIfCancellationRequested();
+            // What the game does from here on (a sign-in, a sign-out, an erase, a newer call of this) wins over this
+            // sign-in, and wakes it at once: `stop` is cancelled then (StopWaitingActivation).
+            var generation = Generation;
+            var activation = Interlocked.Increment(ref _activations);
+            var stop = new CancellationTokenSource();
+            CancellationTokenSource previous;
+            lock (_gate)
+            {
+                previous = _activationStop;
+                _activationStop = stop;
+            }
+            CancelLater(previous);
+            try
+            {
+                using (var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, stop.Token))
+                    return await ActivationAsync(onCode, generation, activation, stop, linked.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested && stop.IsCancellationRequested)
+            {
+                throw Superseded();
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (_activationStop == stop) _activationStop = null;
+                }
+            }
+        }
+
+        /// <param name="token">The game's token linked with this sign-in's stop.</param>
+        private async Task<SvSignInResult> ActivationAsync(Action<SvActivationCode> onCode, long generation, long activation,
+            CancellationTokenSource stop, CancellationToken token)
+        {
+            var sentAt = _sv.Pipeline.Mono;
+            var response = await _sv.Pipeline.SendAsync(Post("/player-auth/splattervault/activation", GameBody(), SvRetry.Never), null, token);
+            var start = SvPipeline.Read<ActivationAnswer>(response);
+            if (string.IsNullOrEmpty(start.DeviceCode) || string.IsNullOrEmpty(start.UserCode) || string.IsNullOrEmpty(start.VerificationUri))
+                throw new SvApiException(response.Status, SvApiException.InvalidResponseCode, "The sign-in answer had no code.");
+            // A bearer secret: in this method's memory only (never logged, stored, or handed to the game).
+            var deviceCode = start.DeviceCode;
+            var lifetime = Within(start.ExpiresIn, DefaultActivationLifetime, TimeSpan.FromSeconds(1), MaxActivationLifetime);
+            var interval = Within(start.Interval, DefaultPollInterval, MinPollInterval, MaxPollInterval);
+            // On the monotonic clock, from when the start was sent: a time sync cannot stretch or cut it.
+            var deadline = sentAt + lifetime;
+            token.ThrowIfCancellationRequested();
+            if (Overtaken(generation, activation)) throw Superseded(); // overtaken before the code could even be shown
+            onCode(new SvActivationCode
+            {
+                UserCode = start.UserCode,
+                VerificationUri = start.VerificationUri,
+                VerificationUriComplete = string.IsNullOrEmpty(start.VerificationUriComplete) ? null : start.VerificationUriComplete,
+                ExpiresIn = (int)Math.Round(lifetime.TotalSeconds)
+            });
+
+            var wait = interval;
+            var unanswered = 0;
+            while (true)
+            {
+                var left = deadline - _sv.Pipeline.Mono;
+                if (left <= TimeSpan.Zero) throw ActivationExpired();
+                // Decided before the wait (a timer may fire a little early): an ask that would land at the code's end
+                // could only be answered slow_down, so it is never sent.
+                var runsOut = wait >= left;
+                await _sv.Pipeline.DelayAsync(runsOut ? left : wait, token);
+                token.ThrowIfCancellationRequested();
+                if (Overtaken(generation, activation)) throw Superseded();
+                if (runsOut || _sv.Pipeline.Mono >= deadline) throw ActivationExpired();
+
+                var body = GameBody();
+                body["deviceCode"] = deviceCode;
+                var started = Now();
+                SvHttpResponse answer;
+                try
+                {
+                    // Never repeated by the pipeline: this loop is the only repeat.
+                    answer = await PollOnceAsync(body, token);
+                }
+                catch (SvApiException e) when (e.Is("authorization_pending"))
+                {
+                    unanswered = 0;
+                    wait = interval;
+                    continue;
+                }
+                catch (SvApiException e) when (e.Is("slow_down"))
+                {
+                    // RFC 8628: five seconds more from now on (the API says how long it wants, when it does).
+                    unanswered = 0;
+                    interval += SlowDownStep;
+                    var asked = AskedInterval(e);
+                    if (asked.HasValue && asked.Value > interval) interval = asked.Value;
+                    if (interval > MaxPollInterval) interval = MaxPollInterval;
+                    wait = interval;
+                    continue;
+                }
+                catch (SvApiException e) when (e.IsTransient)
+                {
+                    // No answer, 408, 429, 5xx: the player may still approve. Back off (doubling, at most a minute, never
+                    // under the interval) and wait at least what Retry-After says. A lost answer of an APPROVED poll
+                    // cannot be fetched again (the code is spent): the next poll then answers expired_token.
+                    unanswered++;
+                    var backoff = TimeSpan.FromTicks(Math.Min(MaxBackoff.Ticks,
+                        Math.Max(interval.Ticks, DefaultPollInterval.Ticks) << Math.Min(unanswered, 4)));
+                    wait = backoff > interval ? backoff : interval;
+                    if (e.RetryAfter.HasValue && e.RetryAfter.Value > wait) wait = e.RetryAfter.Value;
+                    continue;
+                }
+                var signIn = SvPipeline.Read<SignInAnswer>(answer);
+                if (Overtaken(generation, activation) || token.IsCancellationRequested)
+                {
+                    // The game signed someone in (or out, or asked again), or cancelled, while this poll was answered:
+                    // this sign-in is not kept, and its refresh token is ended on the server.
+                    await DiscardLateAnswerAsync(signIn, false);
+                    token.ThrowIfCancellationRequested();
+                    throw Superseded();
+                }
+                // Taken now: no game action may stop it any more (its own acceptance moves the epoch below).
+                lock (_gate)
+                {
+                    if (_activationStop == stop) _activationStop = null;
+                }
+                // Accepted like any sign-in the game asked for: the epoch moves NOW, not when the flow started.
+                return await AcceptAsync(signIn, SvProviders.SplatterVault, false, started);
+            }
+        }
+
+        /// <summary>
+        /// Ends the SplatterVault sign-in waiting for approval, if any (a game sign-in was accepted, a sign-out, an
+        /// erase): it answers <c>superseded</c> at once instead of after its current wait.
+        /// </summary>
+        private void StopWaitingActivation()
+        {
+            CancellationTokenSource stop;
+            lock (_gate)
+            {
+                stop = _activationStop;
+                _activationStop = null;
+            }
+            CancelLater(stop);
+        }
+
+        /// <summary>
+        /// Cancels <paramref name="stop"/> off the caller's stack: the stopped sign-in's awaiting code resumes on its own,
+        /// never in the middle of the sign-in, sign-out or call that stopped it.
+        /// </summary>
+        private static void CancelLater(CancellationTokenSource stop)
+        {
+            if (stop == null) return;
+            Task.Run(() =>
+            {
+                try
+                {
+                    stop.Cancel();
+                }
+                catch (Exception)
+                {
+                    // A callback of the stopped wait failed: that wait has ended anyway.
+                }
+            });
+        }
+
+        /// <summary>The game signed someone in or out, erased the player, or started a newer SplatterVault sign-in.</summary>
+        private bool Overtaken(long generation, long activation)
+        {
+            return Generation != generation || Interlocked.Read(ref _activations) != activation;
+        }
+
+        /// <summary>
+        /// One ask. <paramref name="ct"/> answers at once, but the request itself is not aborted: if it was the approving
+        /// one, the API has started a sign-in that nobody here takes. That late answer is read when it comes, and its
+        /// refresh token is signed out on the server.
+        /// </summary>
+        private async Task<SvHttpResponse> PollOnceAsync(JObject body, CancellationToken ct)
+        {
+            var send = _sv.Pipeline.SendAsync(Post("/player-auth/splattervault/activation/poll", body, SvRetry.Never), null, CancellationToken.None);
+            if (!ct.CanBeCanceled || send.IsCompleted) return await send;
+            var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (ct.Register(() => cancelled.TrySetResult(true)))
+            {
+                if (await Task.WhenAny(send, cancelled.Task) == send) return await send;
+            }
+            _ = DiscardAbandonedPollAsync(send);
+            throw new OperationCanceledException(ct);
+        }
+
+        private async Task DiscardAbandonedPollAsync(Task<SvHttpResponse> send)
+        {
+            try
+            {
+                var answer = await send;
+                await DiscardLateAnswerAsync(SvPipeline.Read<SignInAnswer>(answer), false);
+            }
+            catch (Exception)
+            {
+                // Not approved (pending, declined, expired...) or no answer: nothing was signed in, nothing to end.
+            }
+        }
+
+        private static SvApiException ActivationExpired()
+        {
+            return new SvApiException(0, SvApiException.ExpiredTokenCode, "The code ran out before it was approved. Show a new one.");
+        }
+
+        /// <summary>The interval a <c>slow_down</c> answer names (top-level <c>interval</c>, or in <c>details</c>), in seconds.</summary>
+        private static TimeSpan? AskedInterval(SvApiException e)
+        {
+            var seconds = Seconds(e.Answer?["interval"]) ?? Seconds((e.Details as JObject)?["interval"]);
+            if (!seconds.HasValue || double.IsNaN(seconds.Value) || seconds.Value <= 0) return null;
+            return seconds.Value >= MaxPollInterval.TotalSeconds ? MaxPollInterval : TimeSpan.FromSeconds(seconds.Value);
+        }
+
+        /// <summary>Seconds from an answer, kept within <paramref name="min"/>..<paramref name="max"/>; <paramref name="fallback"/> when missing or not a number.</summary>
+        private static TimeSpan Within(double? seconds, TimeSpan fallback, TimeSpan min, TimeSpan max)
+        {
+            if (!seconds.HasValue || double.IsNaN(seconds.Value) || double.IsInfinity(seconds.Value)) return fallback;
+            if (seconds.Value <= min.TotalSeconds) return min;
+            if (seconds.Value >= max.TotalSeconds) return max;
+            return TimeSpan.FromSeconds(seconds.Value);
+        }
+
         // ─── email accounts ─────────────────────────────────────────────────────────────────────────────────────
 
         /// <summary>
@@ -427,13 +708,15 @@ namespace SplatterVault.Players
         }
 
         /// <summary>
-        /// Renews an email sign-in now with its refresh token (the SDK also does this by itself before the token
-        /// runs out). Throws <c>refresh_invalid</c> when the sign-in has ended.
+        /// Renews an email or SplatterVault sign-in now with its refresh token (the SDK also does this by itself before
+        /// the token runs out). Throws <c>refresh_invalid</c> when the sign-in has ended, and
+        /// <see cref="SvApiException.SignInPausedCode"/> (403) while the game has Sign in with SplatterVault switched off:
+        /// that one is not final (nothing is dropped; try again later).
         /// </summary>
         public async Task<SvSignInResult> RefreshAsync(CancellationToken ct = default(CancellationToken))
         {
             if (await UsableRefreshTokenAsync(Current(), null) == null)
-                throw new InvalidOperationException("There is no email sign-in of this player to refresh on this device.");
+                throw new InvalidOperationException("There is no email or SplatterVault sign-in of this player to refresh on this device.");
             var used = Current()?.Token;
             var epoch = Epoch;
             var token = await _quietRenew.RunAsync(() => RenewQuietCoreAsync(used, RenewMode.ForceRefresh, epoch), ct);
@@ -443,15 +726,16 @@ namespace SplatterVault.Players
         }
 
         /// <summary>
-        /// Signs out on this device: ends the email sign-in (its refresh token) and forgets the player token. The
-        /// next <see cref="RestoreAsync"/> answers false. The guest secret stays unless <paramref name="forgetGuest"/>
+        /// Signs out on this device: ends the email or SplatterVault sign-in (its refresh token) and forgets the player
+        /// token. The next <see cref="RestoreAsync"/> answers false. The guest secret stays unless <paramref name="forgetGuest"/>
         /// is true: it is the guest's only way back in, so forget it only when the player has another way to sign
-        /// in (an email) or really wants a new guest.
+        /// in (an email) or really wants a new guest. A SplatterVault sign-in still waiting for approval ends
+        /// (<c>superseded</c>).
         /// </summary>
         public async Task SignOutAsync(bool forgetGuest = false, CancellationToken ct = default(CancellationToken))
         {
             // First: a renewal answered while this runs must not sign the player back in.
-            BumpEpoch();
+            BumpEpoch(true);
             string refresh = null;
             try
             {
@@ -587,7 +871,11 @@ namespace SplatterVault.Players
             // Someone who signed in (or out) during the DELETE keeps what is theirs: only this player's records go.
             await ForgetErasedPlayerAsync(playerId, Epoch == epoch);
             lock (_gate)
+            {
                 if (_epoch != epoch) return;
+                _generation++; // the game ended this sign-in: a SplatterVault sign-in waiting meanwhile ends too
+            }
+            StopWaitingActivation();
             ClearSession(true);
         }
 
@@ -618,10 +906,12 @@ namespace SplatterVault.Players
         }
 
         /// <summary>
-        /// Unlinks a way to sign in: xsolla, meta, steam, playfab, supabase or device (unlinking the device also
-        /// forgets its secret here, when it is this player's). The email has its own call
-        /// (<see cref="RemoveEmailAsync"/>); the studio link cannot be removed by the player. Refused
-        /// (<c>last_identity</c>) for the player's only way in.
+        /// Unlinks a way to sign in: xsolla, meta, steam, playfab, supabase, splattervault or device. Unlinking the
+        /// device also forgets its secret here, when it is this player's. Unlinking splattervault ends every
+        /// SplatterVault sign-in of the player (the API's rule; the account's next sign-in makes a new player): when this
+        /// device's sign-in is one, its refresh token is deleted here too, so it lasts until its player token runs out.
+        /// The email has its own call (<see cref="RemoveEmailAsync"/>); the studio link cannot be removed by the player.
+        /// Refused (<c>last_identity</c>) for the player's only way in.
         /// </summary>
         public async Task<SvPlayerProfile> UnlinkAsync(string provider, CancellationToken ct = default(CancellationToken))
         {
@@ -637,6 +927,9 @@ namespace SplatterVault.Players
             }, ct);
             var profile = Profile(SvPipeline.Read<ProfileAnswer>(response));
             if (provider == SvProviders.Device) await ForgetDeviceIfOwnedByAsync(playerId);
+            // The API has just ended this device's refresh token when it is a SplatterVault sign-in of this player.
+            if (provider == SvProviders.SplatterVault && playerId != null && PlayerId == playerId && Method == SvProviders.SplatterVault)
+                await DeleteRefreshTokenAsync();
             return profile;
         }
 
@@ -683,8 +976,9 @@ namespace SplatterVault.Players
 
         /// <summary>
         /// Removes the email (and its password): <paramref name="currentPassword"/>, or for an account without a
-        /// password <paramref name="oldCode"/> from <see cref="RequestEmailRemovalCodeAsync"/>. Every email sign-in
-        /// of the player ends, this device's too.
+        /// password <paramref name="oldCode"/> from <see cref="RequestEmailRemovalCodeAsync"/>. The API ends every
+        /// refresh-token sign-in of the player (email and SplatterVault), this device's too: its refresh token is
+        /// deleted here.
         /// </summary>
         /// <remarks>
         /// Sent as <c>POST /player-auth/link/email/remove</c>: some HTTP stacks drop or refuse a DELETE body, and this
@@ -697,6 +991,7 @@ namespace SplatterVault.Players
             var body = new JObject();
             if (currentPassword != null) body["currentPassword"] = currentPassword;
             if (oldCode != null) body["oldCode"] = oldCode;
+            var playerId = PlayerId;
             SvHttpResponse response;
             try
             {
@@ -714,7 +1009,8 @@ namespace SplatterVault.Players
                 }, ct);
             }
             var profile = Profile(SvPipeline.Read<ProfileAnswer>(response));
-            await DeleteRefreshTokenAsync();
+            // Only while that player is still the one signed in here: another one signed in meanwhile keeps theirs.
+            if (playerId != null && PlayerId == playerId) await DeleteRefreshTokenAsync();
             return profile;
         }
 
@@ -830,9 +1126,11 @@ namespace SplatterVault.Players
                     var renewed = await _quietRenew.RunAsync(() => RenewQuietCoreAsync(s.Token, RenewMode.Auto, epoch), ct);
                     if (renewed != null) return renewed;
                 }
-                catch (SvApiException e) when ((e.IsTransient || e.Is(SvApiException.StorageUnreadableCode)) && !IsExpired(s))
+                catch (SvApiException e) when ((e.IsTransient || e.Is(SvApiException.StorageUnreadableCode) ||
+                                                  e.Is(SvApiException.SignInPausedCode)) && !IsExpired(s))
                 {
-                    // Not renewed this time; the current token still works for a little while.
+                    // Not renewed this time (no answer, unreadable storage, or renewals paused by the studio); the
+                    // current token still works for a little while.
                 }
                 s = Current();
                 if (s == null) throw new SvApiException(0, SvApiException.NotSignedInCode, null);
@@ -852,7 +1150,8 @@ namespace SplatterVault.Players
         /// device secret of that same guest. The new token, or null when neither works. Network failures, other
         /// refusals and unreadable storage propagate (nothing stored is dropped).
         /// </summary>
-        private async Task<string> RenewQuietCoreAsync(string usedToken, RenewMode mode, long epoch)
+        /// <param name="lastMethod">A restore: how the player last signed in (there is no session to say it).</param>
+        private async Task<string> RenewQuietCoreAsync(string usedToken, RenewMode mode, long epoch, string lastMethod = null)
         {
             // Signed out, or another player signed in, since the caller looked: nothing to renew.
             if (Epoch != epoch) return null;
@@ -880,7 +1179,7 @@ namespace SplatterVault.Players
                 sent = refresh;
                 try
                 {
-                    return await RefreshCoreAsync(refresh, epoch) ? Current()?.Token : null;
+                    return await RefreshCoreAsync(refresh, epoch, cur?.Method ?? lastMethod ?? _lastMethod) ? Current()?.Token : null;
                 }
                 catch (SvApiException e) when (e.Is("refresh_invalid"))
                 {
@@ -1062,7 +1361,8 @@ namespace SplatterVault.Players
         }
 
         /// <summary>Refreshes; false when the answer came after a sign-in or sign-out (not accepted, its token ended).</summary>
-        private async Task<bool> RefreshCoreAsync(string refreshToken, long epoch)
+        /// <param name="methodHint">How the session (or the last sign-in) was made, when the new token does not say.</param>
+        private async Task<bool> RefreshCoreAsync(string refreshToken, long epoch, string methodHint)
         {
             var call = Post("/player-auth/refresh", new JObject { ["refreshToken"] = refreshToken }, SvRetry.Safe);
             // The token is spent when the API reads it, and a lost answer may be resent with the same token only
@@ -1071,12 +1371,14 @@ namespace SplatterVault.Players
             call.Timeout = _refreshTimeout;
             var started = Now();
             var response = await _sv.Pipeline.SendAsync(call, null, CancellationToken.None);
-            return await AcceptAsync(SvPipeline.Read<SignInAnswer>(response), SvProviders.Email, true, started, epoch) != null;
+            var answer = SvPipeline.Read<SignInAnswer>(response);
+            // The refresh keeps the way the player signed in (email, or their SplatterVault account).
+            return await AcceptAsync(answer, RefreshedMethod(answer.Token, methodHint), true, started, epoch) != null;
         }
 
         /// <summary>
         /// Takes a sign-in answer: the refresh token and the device secret are saved BEFORE the new player token is
-        /// used; a sign-in without a refresh token ends the stored email sign-in (another way in replaced it). The
+        /// used; a sign-in without a refresh token ends the stored email or SplatterVault sign-in (another way in replaced it). The
         /// token's expiry is counted on this device's clock from <paramref name="started"/>.
         /// </summary>
         /// <param name="renewalEpoch">
@@ -1254,15 +1556,57 @@ namespace SplatterVault.Players
             }
         }
 
-        private void BumpEpoch()
+        /// <summary>See <see cref="_generation"/>: what the game itself did.</summary>
+        private long Generation
         {
-            lock (_gate) _epoch++;
+            get
+            {
+                lock (_gate) return _generation;
+            }
+        }
+
+        /// <param name="byGame">The game asked for it (a sign-out): <see cref="_generation"/> moves too.</param>
+        private void BumpEpoch(bool byGame)
+        {
+            lock (_gate)
+            {
+                _epoch++;
+                if (byGame) _generation++;
+            }
+            if (byGame) StopWaitingActivation();
         }
 
         /// <summary>Starts a new epoch (a sign-in the game asked for) and returns it.</summary>
         private long NewEpoch()
         {
-            lock (_gate) return ++_epoch;
+            long epoch;
+            lock (_gate)
+            {
+                _generation++;
+                epoch = ++_epoch;
+            }
+            StopWaitingActivation();
+            return epoch;
+        }
+
+        /// <summary>The ways in that come with a refresh token: renewed without the player, restored after a restart.</summary>
+        private static bool HasRefreshToken(string method)
+        {
+            return method == SvProviders.Email || method == SvProviders.SplatterVault;
+        }
+
+        /// <summary>
+        /// The method of a refreshed sign-in: the new token's <c>amr</c> (the API signs it with the refresh family's
+        /// method) when that is one with a refresh token; else <paramref name="hint"/> (how the session or the last
+        /// sign-in was made) when it is; else email (an API from before SplatterVault sign-in).
+        /// </summary>
+        private static string RefreshedMethod(string token, string hint)
+        {
+            var claims = ReadClaims(token);
+            if (claims != null && claims["amr"] is JArray amr && amr.Count > 0 && amr[0].Type == JTokenType.String &&
+                HasRefreshToken((string)amr[0]))
+                return (string)amr[0];
+            return HasRefreshToken(hint) ? hint : SvProviders.Email;
         }
 
         /// <summary>A sign-in the game asked for was overtaken by a later sign-in or a sign-out while it was saved.</summary>
@@ -1460,7 +1804,7 @@ namespace SplatterVault.Players
 
         /// <summary>
         /// The stored refresh token when it is THIS player's: the signed-in player's (<paramref name="session"/>), or
-        /// with no session the player of the last sign-in when that was an email sign-in. Anything else is a
+        /// with no session the player of the last sign-in when that was an email or SplatterVault sign-in. Anything else is a
         /// leftover (another player's, one whose delete failed, one without a player): never used, and deleted
         /// again. Unreadable storage throws <c>storage_unreadable</c>.
         /// </summary>
@@ -1479,7 +1823,7 @@ namespace SplatterVault.Players
             else
             {
                 if (last == null) last = await ReadLastSignInAsync(true);
-                expected = last != null && last.Method == SvProviders.Email ? last.PlayerId : null;
+                expected = last != null && HasRefreshToken(last.Method) ? last.PlayerId : null;
             }
             if (expected != null && record.PlayerId == expected) return record.Token;
             if (epoch.HasValue && Epoch != epoch.Value) return null;
@@ -1553,7 +1897,7 @@ namespace SplatterVault.Players
             await DeleteRefreshTokenAsync();
         }
 
-        /// <summary>Forgets the stored email sign-in, and ends it on the server in the background.</summary>
+        /// <summary>Forgets the stored email or SplatterVault sign-in, and ends it on the server in the background.</summary>
         private async Task DropRefreshTokenAsync(bool signOutOnServer)
         {
             string old;

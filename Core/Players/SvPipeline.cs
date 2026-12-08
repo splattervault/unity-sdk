@@ -76,6 +76,15 @@ namespace SplatterVault.Players
         internal SvLogger Log => _log;
 
         /// <summary>
+        /// Waits <paramref name="wait"/> with the client's delay (<see cref="SvPlayersOptions.Delay"/>: instant in tests),
+        /// for loops of the SDK's own, such as a SplatterVault sign-in's polls.
+        /// </summary>
+        internal Task DelayAsync(TimeSpan wait, CancellationToken ct)
+        {
+            return _delay(wait, ct);
+        }
+
+        /// <summary>
         /// Sends <paramref name="call"/> with <paramref name="bearer"/> (a player token) or no credential, repeating
         /// it under the retry rules. Returns a 2xx answer (or a 304 when allowed); throws <see cref="SvApiException"/>.
         /// </summary>

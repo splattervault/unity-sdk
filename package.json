@@ -2,7 +2,7 @@
   "name": "com.splattervault.sdk",
   "version": "4.0.0-preview.4",
   "displayName": "SplatterVault SDK",
-  "description": "Official Unity SDK for SplatterVault. Game clients: player sign-in and accounts (Meta Quest, Steam, Xsolla, PlayFab, Supabase, email, guests), player data and the store, with no API key. Servers and tools: create, manage and monitor dedicated game servers, with Master Server Toolkit integration.",
+  "description": "Official Unity SDK for SplatterVault. Game clients: player sign-in and accounts (Meta Quest, Steam, Xsolla, PlayFab, Supabase, SplatterVault accounts, email, guests), player data and the store, with no API key. Servers and tools: create, manage and monitor dedicated game servers, with Master Server Toolkit integration.",
   "unity": "2020.2",
   "keywords": [
     "splattervault",
@@ -34,7 +34,7 @@
   "samples": [
     {
       "displayName": "Player Accounts",
-      "description": "Game client: guest and SplatterVault email sign-in, add an email to a guest, sign out, delete the account. No API key.",
+      "description": "Game client: guest and SplatterVault email sign-in, Sign in with SplatterVault (a code the player approves on the website), add an email to a guest, sign out, delete the account. No API key.",
       "path": "Samples~/PlayerAccounts"
     },
     {

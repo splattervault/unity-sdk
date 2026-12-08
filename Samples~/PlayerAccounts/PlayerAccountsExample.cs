@@ -1,10 +1,13 @@
 // GAME CLIENT CODE. No API key anywhere: a game build must never hold one. Players sign in as a guest on this
-// device or with a SplatterVault email account, and the SDK keeps the refresh token and the guest secret in
+// device, with a SplatterVault email account, or with their SplatterVault account (they approve the game on the
+// SplatterVault website with a code the game shows), and the SDK keeps the refresh token and the guest secret in
 // the device's secure storage.
 //
-// Set up first: game console > your game > Sign-in tab: switch on "Guest accounts" and "Email accounts".
+// Set up first: game console > your game > Sign-in tab: switch on "Guest accounts", "Email accounts" and
+// "Sign in with SplatterVault".
 // Put this on a GameObject, set Game Id (the number on the Sign-in tab; it is not a secret) and press Play.
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using SplatterVault.Core;
 using SplatterVault.Players;
@@ -24,6 +27,9 @@ public class PlayerAccountsExample : MonoBehaviour
     private bool codeSent;
     private bool busy;
     private bool guestLost;
+    private SvActivationCode activation;        // the code on screen while the player approves it
+    private CancellationTokenSource svCancel;   // the "Cancel" button of that screen
+    private GUIStyle codeStyle;
 
     private async void Start()
     {
@@ -51,7 +57,8 @@ public class PlayerAccountsExample : MonoBehaviour
         GUILayout.BeginArea(new Rect(20, 20, 440, Screen.height - 40));
         GUILayout.Label(status);
         GUI.enabled = !busy && players != null;
-        if (players != null && players.Auth.IsSignedIn) SignedInGui();
+        if (activation != null) ActivationGui();
+        else if (players != null && players.Auth.IsSignedIn) SignedInGui();
         else SignedOutGui();
         GUI.enabled = true;
         GUILayout.EndArea();
@@ -74,6 +81,31 @@ public class PlayerAccountsExample : MonoBehaviour
                 await players.Auth.CreateGuestAsync(replaceExistingGuest: true);
                 guestLost = false;
                 status = "New guest made on this device";
+            });
+
+        GUILayout.Space(12);
+        if (GUILayout.Button("Sign in with SplatterVault"))
+            _ = Run("Getting a code", async () =>
+            {
+                svCancel = new CancellationTokenSource();
+                try
+                {
+                    // Shows a code; the player approves the game at splattervault.com/activate on any phone or
+                    // computer (no typing a password in the game). The SDK waits for that, then signs them in: renewed
+                    // by itself and restored at the next launch, like an email sign-in.
+                    var result = await players.Auth.SignInWithSplatterVaultAsync(code =>
+                    {
+                        activation = code;
+                        status = "Waiting for you to approve the game on SplatterVault";
+                    }, svCancel.Token);
+                    status = result.IsNewPlayer ? "Signed in with SplatterVault (new player)" : "Signed in with SplatterVault";
+                }
+                finally
+                {
+                    activation = null;
+                    svCancel.Dispose();
+                    svCancel = null;
+                }
             });
 
         GUILayout.Space(12);
@@ -116,6 +148,22 @@ public class PlayerAccountsExample : MonoBehaviour
                 });
             if (GUILayout.Button("Back")) codeSent = false;
         }
+    }
+
+    private void ActivationGui()
+    {
+        GUI.enabled = true; // usable while the sign-in waits
+        GUILayout.Space(8);
+        GUILayout.Label("On your phone or computer, go to");
+        GUILayout.Label(activation.VerificationUri);
+        GUILayout.Label("and enter this code (it lasts " + activation.ExpiresIn / 60 + " minutes):");
+        if (codeStyle == null) codeStyle = new GUIStyle(GUI.skin.label) { fontSize = 32, fontStyle = FontStyle.Bold };
+        GUILayout.Label(activation.UserCode, codeStyle);
+        // A QR code of VerificationUriComplete (the page with the code filled in) suits consoles and headsets. Opening
+        // it here works on desktop and phones; on Meta Quest it leaves VR, so prefer the code there.
+        if (GUILayout.Button("Open the page on this device"))
+            Application.OpenURL(activation.VerificationUriComplete ?? activation.VerificationUri);
+        if (GUILayout.Button("Cancel")) svCancel?.Cancel();
     }
 
     private void SignedInGui()
@@ -182,6 +230,10 @@ public class PlayerAccountsExample : MonoBehaviour
             if (e.ErrorCode == "proof_invalid" || e.ErrorCode == SvApiException.StorageUnreadableCode) guestLost = true;
             status = Describe(e);
         }
+        catch (OperationCanceledException)
+        {
+            status = "Cancelled";
+        }
         catch (Exception e)
         {
             status = e.Message;
@@ -221,6 +273,12 @@ public class PlayerAccountsExample : MonoBehaviour
                 return "Email can't be sent right now. Try the password, or later.";
             case "proof_invalid":
                 return "This device's guest is gone. Play as a new guest or sign in with email.";
+            case SvApiException.AccessDeniedCode:
+                return "You declined the game on SplatterVault.";
+            case SvApiException.ExpiredTokenCode:
+                return "The code ran out. Press \"Sign in with SplatterVault\" for a new one.";
+            case SvApiException.SupersededCode:
+                return "Signed in (or out) another way meanwhile.";
             case SvApiException.StorageUnreadableCode:
                 // Nothing was changed. Locked storage clears up (try again); storage restored from another device
                 // never does: then offer "Start over as a new guest" (CreateGuestAsync(replaceExistingGuest: true)).

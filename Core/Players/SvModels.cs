@@ -24,6 +24,12 @@ namespace SplatterVault.Players
         public const string Email = "email";
         /// <summary>A guest on this device.</summary>
         public const string Device = "device";
+        /// <summary>
+        /// The player's SplatterVault account: they approved the game on the SplatterVault website
+        /// (<see cref="SvAuth.SignInWithSplatterVaultAsync"/>). The game gets a player id for this studio, never the
+        /// account itself.
+        /// </summary>
+        public const string SplatterVault = "splattervault";
     }
 
     internal static class SvDates
@@ -74,8 +80,9 @@ namespace SplatterVault.Players
         public SvSignedInPlayer Player { get; set; }
         public List<SvIdentity> Identities { get; set; } = new List<SvIdentity>();
         /// <summary>
-        /// The SDK can renew this sign-in by itself, also after a restart: its refresh token, or this device's guest
-        /// secret, is saved in secure storage. False when there is none, or saving it failed (see
+        /// The SDK can renew this sign-in by itself, also after a restart: its refresh token (an email or SplatterVault
+        /// sign-in), or this device's guest secret, is saved in secure storage. False when there is none, or saving it
+        /// failed (see
         /// <see cref="SavedToDevice"/>).
         /// </summary>
         public bool Renewable { get; set; }
@@ -137,6 +144,28 @@ namespace SplatterVault.Players
         [JsonProperty("resendAfterSeconds")] public int ResendAfterSeconds { get; set; }
     }
 
+    /// <summary>
+    /// What the player needs to approve a "Sign in with SplatterVault"
+    /// (<see cref="SvAuth.SignInWithSplatterVaultAsync"/>): show <see cref="UserCode"/> and <see cref="VerificationUri"/>
+    /// (and, where it helps, a QR code or link of <see cref="VerificationUriComplete"/>). The player opens the page on
+    /// any phone or computer, signs in to SplatterVault and approves the game. Nothing in it is secret.
+    /// </summary>
+    [Preserve]
+    public sealed class SvActivationCode
+    {
+        /// <summary>The code to show, such as <c>BCDF-GHJK</c>.</summary>
+        [JsonProperty("userCode")] public string UserCode { get; set; }
+
+        /// <summary>The page where the player enters the code (<c>https://splattervault.com/activate</c>).</summary>
+        [JsonProperty("verificationUri")] public string VerificationUri { get; set; }
+
+        /// <summary>The same page with the code already filled in (for a QR code or a link), or null.</summary>
+        [JsonProperty("verificationUriComplete")] public string VerificationUriComplete { get; set; }
+
+        /// <summary>How many seconds the code lasts from when it was made (600). Then start again.</summary>
+        [JsonProperty("expiresIn")] public int ExpiresIn { get; set; }
+    }
+
     /// <summary>Why the game must sign the player in again.</summary>
     public enum SvSignInRequiredReason
     {
@@ -146,7 +175,10 @@ namespace SplatterVault.Players
         TokenInvalid,
         /// <summary>The player was erased.</summary>
         PlayerDeleted,
-        /// <summary>The email sign-in ended (password changed elsewhere, signed out, expired, game moved).</summary>
+        /// <summary>
+        /// The email or SplatterVault sign-in ended (password changed elsewhere, signed out, expired, game moved, or the
+        /// player disconnected the game from their SplatterVault account).
+        /// </summary>
         RefreshInvalid,
         /// <summary>No guest has this device's secret any more (unlinked or erased).</summary>
         DeviceSecretRejected
@@ -203,6 +235,19 @@ namespace SplatterVault.Players
         [JsonProperty("refreshToken")] public string RefreshToken { get; set; }
         [JsonProperty("refreshExpiresAt")] public string RefreshExpiresAt { get; set; }
         [JsonProperty("deviceSecret")] public string DeviceSecret { get; set; }
+    }
+
+    // Internal: the start of a SplatterVault sign-in. deviceCode is a secret (it alone fetches the sign-in once the
+    // player approves): it stays in the sign-in's memory, never logged, stored or handed out.
+    [Preserve]
+    internal sealed class ActivationAnswer
+    {
+        [JsonProperty("deviceCode")] public string DeviceCode { get; set; }
+        [JsonProperty("userCode")] public string UserCode { get; set; }
+        [JsonProperty("verificationUri")] public string VerificationUri { get; set; }
+        [JsonProperty("verificationUriComplete")] public string VerificationUriComplete { get; set; }
+        [JsonProperty("expiresIn")] public double? ExpiresIn { get; set; }
+        [JsonProperty("interval")] public double? Interval { get; set; }
     }
 
     [Preserve]
