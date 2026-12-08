@@ -20,7 +20,7 @@ Or add directly to `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.3"
+    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.5"
   }
 }
 ```

@@ -5,7 +5,7 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.0.0-preview.5] - 2026-12-08
 
 **Sign in with SplatterVault.** Players with a SplatterVault account sign in without typing anything in the game: it shows a short code, and they approve the game at `splattervault.com/activate` on any phone or computer (an RFC 8628 device sign-in). The game gets a player of the studio (and the display name only if the player shares it), never the account or its email. It needs the API's Sign in with SplatterVault routes and the **Sign in with SplatterVault** switch on the game's Sign-in tab.
 
