@@ -656,8 +656,8 @@ namespace SplatterVault
         /// them by area. For a server or matchmaker with an org key, never a game build: the key must not ship in a
         /// client. Answers one entry per address, in request order; an address that cannot be placed has
         /// <c>located</c> false, the first listed area (us-east when none) and null region and country.
-        /// Rate limited to 120 requests a minute per caller (your key's organization, or your account), from any
-        /// address: one call per player caps a matchmaker at about 2 lookups a second, so batch up to 100 addresses in
+        /// Rate limited to 500 requests a minute per caller (your key's organization, or your account), from any
+        /// address: one call per player caps a matchmaker at about 8 lookups a second, so batch up to 100 addresses in
         /// one call.
         /// </summary>
         /// <param name="playerIps">1 to 100 addresses (never stored).</param>
@@ -690,8 +690,8 @@ namespace SplatterVault
 
         /// <summary>
         /// Place one player's IP address in a region area: <see cref="GetPlayerAreasAsync"/> for a single address.
-        /// For a server or matchmaker with an org key, never a game build. The same limit applies (120 requests a minute
-        /// per caller): one call per player caps a matchmaker at about 2 lookups a second, so batch up to 100 addresses
+        /// For a server or matchmaker with an org key, never a game build. The same limit applies (500 requests a minute
+        /// per caller): one call per player caps a matchmaker at about 8 lookups a second, so batch up to 100 addresses
         /// with <see cref="GetPlayerAreasAsync"/>.
         /// </summary>
         public async Task<PlayerAreaInfo> GetPlayerAreaAsync(

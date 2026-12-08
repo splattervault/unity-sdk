@@ -885,7 +885,7 @@ PlayerAreaInfo one = await client.GetPlayerAreaAsync("203.0.113.5", areas: new[]
 
 `GetPlayerAreasAsync` takes 1 to 100 addresses (never stored) and, optionally, 1 to 7 area ids to choose from; it answers one entry per address, in request order. An address that cannot be placed has `located` false, the first listed area (us-east when none) and null `region` and `countryCode`. Input outside those limits throws `ArgumentException` before anything is sent. Errors: 400 for bad input, 401 without a valid key, 429 over 120 requests a minute.
 
-The limit is 120 requests a minute per caller (your key's organization, or your account), from any address, not per calling address. One call per player caps a matchmaker at about 2 lookups a second, so batch up to 100 addresses in one `GetPlayerAreasAsync` call. On a 429, wait for the window to end (at most a minute) or batch.
+The limit is 500 requests a minute per caller (your key's organization, or your account), from any address, not per calling address. One call per player caps a matchmaker at about 8 lookups a second, so batch up to 100 addresses in one `GetPlayerAreasAsync` call. On a 429, wait for the window to end (at most a minute) or batch.
 
 ## Error Handling (SplatterVaultClient)
 
