@@ -49,7 +49,7 @@ The API key belongs on servers only (dedicated server builds, a backend, the Edi
 ## Package Info
 
 - Package name: `com.splattervault.sdk`
-- Version: 4.0.0-preview.5 (unreleased; 4.0.0-preview.2 is on OpenUPM)
+- Version: 4.0.0-preview.6 (4.0.0-preview.2 is on OpenUPM)
 - Unity requirement: 2020.2+ (`UnityWebRequest.Result`)
 - Runtime dependency: `com.unity.nuget.newtonsoft-json` 3.0.2 (declared in package.json; its DLL is auto-referenced, so the asmdef lists no reference)
 - Install via Unity Package Manager: `https://github.com/splattervault/unity-sdk.git` (a move to a `splattervault` GitHub org is planned: keep this URL identical in package.json, README, INSTALLATION and here so it is one find/replace)
@@ -129,7 +129,7 @@ All requests use API key authentication via `X-API-Key` header (not JWT Bearer t
 - `StructuredLaunchArg` — Game config arg definition (types: select, number, text, boolean, hidden)
 - `OrgCreditStats` / `OrgSubscriptionInfo` — Organization billing models. `OrgCreditStats.GetAvailableBalance()` returns the API's `availableBalance` (frozen subscription credits left out); `autoBuyPack { credits, price }` is what the API sends (`autoBuyCreditAmount` is obsolete, filled from it); `Subscription.periodStart` is obsolete (never sent)
 - `ApiResponse<T>` / `ApiError` — Standard API envelope
-- `Region` enum — 18 regions: 14 DigitalOcean (NYC1, NYC3, ATL1, RIC1, TOR1, SFO2, SFO3, LON1, AMS3, FRA1, SGP1, BLR1, SYD1, MKC1) plus 4 Vultr (VDFW, VORD, VMIA, VLAX; only where the platform has switched that Vultr city on for the game: the API normally answers 400 otherwise; a DigitalOcean region never falls back to Vultr). Append new members at the end only: Unity saves `[SerializeField] Region` fields by integer value, and the test copy in `Tests~/SplatterVault.Tests/Models.cs` must match (a model test checks)
+- `Region` enum — 21 regions: 14 DigitalOcean (NYC1, NYC3, ATL1, RIC1, TOR1, SFO2, SFO3, LON1, AMS3, FRA1, SGP1, BLR1, SYD1, MKC1) plus 7 Vultr (VDFW, VORD, VMIA, VLAX, VSAO, VMEX, VSCL; only where the platform has switched that Vultr city on for the game: the API normally answers 400 otherwise; a DigitalOcean region never falls back to Vultr). Append new members at the end only: Unity saves `[SerializeField] Region` fields by integer value, and the test copy in `Tests~/SplatterVault.Tests/Models.cs` must match (a model test checks)
 
 ## Authentication
 

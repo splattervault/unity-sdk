@@ -20,7 +20,7 @@ Or add directly to `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.5"
+    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.6"
   }
 }
 ```
@@ -855,9 +855,12 @@ Region.VDFW   // Dallas, TX
 Region.VORD   // Chicago, IL
 Region.VMIA   // Miami, FL
 Region.VLAX   // Los Angeles, CA
+Region.VSAO   // Sao Paulo
+Region.VMEX   // Mexico City
+Region.VSCL   // Santiago
 ```
 
-The Vultr regions (`VDFW`, `VORD`, `VMIA`, `VLAX`) only work where the platform has switched that Vultr city on for your game; otherwise the API normally refuses the create with a 400 error. You get one only by asking for it: a DigitalOcean region never falls back to Vultr, though a Vultr city you ask for can fall back to another Vultr city or a nearby DigitalOcean region.
+The Vultr regions (`VDFW`, `VORD`, `VMIA`, `VLAX`, `VSAO`, `VMEX`, `VSCL`) only work where the platform has switched that Vultr city on for your game; otherwise the API normally refuses the create with a 400 error. You get one only by asking for it: a DigitalOcean region never falls back to Vultr, though a Vultr city you ask for can fall back to another Vultr city or a nearby DigitalOcean region.
 
 New regions are always added at the end of the enum, so a `Region` saved in a scene or prefab (Unity stores it as a number) keeps pointing at the same datacenter after an upgrade.
 
@@ -874,6 +877,7 @@ An **area** is a group of regions. Send an area id as the region and the session
 | `RegionArea.SoutheastAsia` | `southeast-asia` | SGP1 |
 | `RegionArea.SouthAsia` | `south-asia` | BLR1 |
 | `RegionArea.Oceania` | `oceania` | SYD1 |
+| `RegionArea.Latam` | `latam` | VSAO, VMEX, VSCL (Vultr cities, only where switched on for your game; sessions only, never pools) |
 
 `RegionArea.All` lists the ids in display order. Areas are strings, not `Region` members (a `Region` field is saved as a number, and new areas may be added): treat an area id from the API as any string. A game with Vultr cities switched on also uses them in its sessions, after the DigitalOcean regions: `VMIA` in US East, `VORD` and `VDFW` in US Central, `VLAX` in US West. `RIC1` is in no area.
 
@@ -916,7 +920,7 @@ foreach (PlayerAreaInfo p in answer.players)
 PlayerAreaInfo one = await client.GetPlayerAreaAsync("203.0.113.5", areas: new[] { "us-east", "europe" });
 ```
 
-`GetPlayerAreasAsync` takes 1 to 100 addresses (never stored) and, optionally, 1 to 7 area ids to choose from; it answers one entry per address, in request order. An address that cannot be placed has `located` false, the first listed area (us-east when none) and null `region` and `countryCode`. Input outside those limits throws `ArgumentException` before anything is sent. Errors: 400 for bad input, 401 without a valid key, 429 over 120 requests a minute.
+`GetPlayerAreasAsync` takes 1 to 100 addresses (never stored) and, optionally, 1 to 8 area ids (at most the number in `RegionArea.All`) to choose from; it answers one entry per address, in request order. An address that cannot be placed has `located` false, the first listed area (us-east when none) and null `region` and `countryCode`. Input outside those limits throws `ArgumentException` before anything is sent. Errors: 400 for bad input, 401 without a valid key, 429 over 120 requests a minute.
 
 The limit is 500 requests a minute per caller (your key's organization, or your account), from any address, not per calling address. One call per player caps a matchmaker at about 8 lookups a second, so batch up to 100 addresses in one `GetPlayerAreasAsync` call. On a 429, wait for the window to end (at most a minute) or batch.
 

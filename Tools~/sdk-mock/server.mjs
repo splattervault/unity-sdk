@@ -83,6 +83,10 @@ const REGION_AREAS = [
   { id: "oceania", label: "Oceania", regions: ["SYD1"] }
 ];
 const TEST_GAME_AREA_REGIONS = { "us-east": ["VMIA"] };
+// Latin America (Vultr cities only, sessions only). POST /regions/player-areas accepts it when listed; it is in that
+// route's default list only while one of its cities is switched on, and this mock switches none on (GET /regions/areas
+// never lists it), so its default stays the seven areas above.
+const LATAM_AREA = { id: "latam", label: "Latin America", regions: ["VSAO", "VMEX", "VSCL"] };
 const SEED_GAME_DATA = [
   ["motd", "Welcome to the SplatterVault mock!"],
   ["config", { maxPlayers: 8, mode: "ffa" }],
@@ -1306,7 +1310,9 @@ export function createMock(options = {}) {
   // POST /regions/player-areas (keyed): places each address in one of the listed areas. The mock has no GeoIP and
   // computes no distance. It places 203.0.113.x in "us-east" (US) and 198.51.100.x in "europe" (DE); any other address
   // is not placed. Like the API, a placed address is always located: its own area when listed, else (where the API
-  // answers the nearest listed area) the first listed area. The region is the chosen area's first region. An unplaced
+  // answers the nearest listed area) the first listed area. The region is the chosen area's first region (VSAO for
+  // latam: the API names a Vultr city only in latam, which has no DigitalOcean region). latam is accepted when listed;
+  // left out, the default is the seven areas (the API adds latam only while one of its cities is on). An unplaced
   // address gets the first listed area with a null region and countryCode. Areas are read as the API reads them (any
   // letter case, spaces or underscores for the dashes; answered canonical), and one listed twice is a 400. Refusals
   // are the platform's shape.
@@ -1318,10 +1324,11 @@ export function createMock(options = {}) {
     const b = ctx.body;
     if (!b || typeof b !== "object" || !Array.isArray(b.playerIps) || b.playerIps.length < 1 || b.playerIps.length > 100 ||
       !b.playerIps.every((x) => typeof x === "string")) return bad("playerIps must be 1 to 100 address strings");
-    const ids = REGION_AREAS.map((a) => a.id);
+    const known = [...REGION_AREAS, LATAM_AREA];
+    const ids = known.map((a) => a.id);
     // The API's parseAreaId: "US_EAST", "us east" and "us-east" are the same area.
     const areaId = (v) => (typeof v === "string" ? ids.find((id) => id === v.trim().toLowerCase().replace(/[\s_]+/g, "-")) ?? null : null);
-    let areas = ids;
+    let areas = REGION_AREAS.map((a) => a.id);
     if (b.areas !== undefined && b.areas !== null) {
       if (!Array.isArray(b.areas)) return bad("areas must be an array of area ids");
       if (b.areas.length === 0) return bad("areas must list at least one area");
@@ -1333,7 +1340,7 @@ export function createMock(options = {}) {
         areas.push(id);
       }
     }
-    const firstRegion = (id) => REGION_AREAS.find((a) => a.id === id).regions[0];
+    const firstRegion = (id) => known.find((a) => a.id === id).regions[0];
     const players = b.playerIps.map((ip) => {
       const spot = ip.startsWith("203.0.113.") ? { area: "us-east", countryCode: "US" }
         : ip.startsWith("198.51.100.") ? { area: "europe", countryCode: "DE" } : undefined;

@@ -304,6 +304,9 @@ class Program
             Assert(Region.VORD.ToApiString() == "VORD", "VORD should map to \"VORD\"");
             Assert(Region.VMIA.ToApiString() == "VMIA", "VMIA should map to \"VMIA\"");
             Assert(Region.VLAX.ToApiString() == "VLAX", "VLAX should map to \"VLAX\"");
+            Assert(Region.VSAO.ToApiString() == "VSAO", "VSAO should map to \"VSAO\"");
+            Assert(Region.VMEX.ToApiString() == "VMEX", "VMEX should map to \"VMEX\"");
+            Assert(Region.VSCL.ToApiString() == "VSCL", "VSCL should map to \"VSCL\"");
 
             // Unity saves [SerializeField] Region fields by integer value: these must never change.
             var expected = new (Region region, int value)[]
@@ -312,7 +315,7 @@ class Program
                 (Region.TOR1, 4), (Region.SFO2, 5), (Region.SFO3, 6), (Region.LON1, 7),
                 (Region.AMS3, 8), (Region.FRA1, 9), (Region.SGP1, 10), (Region.BLR1, 11),
                 (Region.SYD1, 12), (Region.MKC1, 13), (Region.VDFW, 14), (Region.VORD, 15),
-                (Region.VMIA, 16), (Region.VLAX, 17),
+                (Region.VMIA, 16), (Region.VLAX, 17), (Region.VSAO, 18), (Region.VMEX, 19), (Region.VSCL, 20),
             };
             foreach (var (region, value) in expected)
                 Assert((int)region == value, $"(int)Region.{region} should be {value}, got {(int)region}");

@@ -4295,8 +4295,8 @@
               "example": "us-east"
             },
             "minItems": 1,
-            "maxItems": 7,
-            "description": "The areas to choose from (area ids from GET /regions/areas, any spelling such as us-east or US East), no duplicates. Left out: every area. A player is placed in the nearest of these; one GeoIP cannot place gets the first listed."
+            "maxItems": 8,
+            "description": "The areas to choose from (area ids from GET /regions/areas, any spelling such as us-east or US East), no duplicates. Left out: every area, latam (Latin America) only while one of its cities is switched on. A player is placed in the nearest of these; one GeoIP cannot place gets the first listed."
           }
         }
       },
@@ -4326,7 +4326,7 @@
           },
           "region": {
             "type": "string",
-            "description": "The area's nearest member region to the player, or null when the address was not placed.",
+            "description": "The area's nearest DigitalOcean region to the player, or null when the address was not placed. Only in an area with no DigitalOcean region (latam) is it a Vultr city (VSAO, VMEX or VSCL). An area's Vultr cities still count for which area is nearest, enabled for your game or not.",
             "nullable": true,
             "example": "NYC3"
           },
@@ -14527,7 +14527,7 @@
             }
           },
           "400": {
-            "description": "playerIps is not an array of 1 to 100 IPv4 or IPv6 addresses, or areas is not 1 to 7 distinct area ids.",
+            "description": "playerIps is not an array of 1 to 100 IPv4 or IPv6 addresses, or areas is not 1 to 8 distinct area ids.",
             "headers": {
               "x-request-id": {
                 "$ref": "#/components/headers/RequestId"
@@ -14594,7 +14594,7 @@
             }
           }
         },
-        "description": "Places each player in a queue area: send the players' addresses (playerIps) and the areas you run servers in (areas, default every area), get one entry per address in request order: the nearest listed area, its nearest region, and the country. Queue players by area, then start the session with region set to the area's id (sessions.createCredit and the like) for the players who share it. Needs a signed-in caller (a website sign-in, a personal API key or an organization API key), no permission. Rate limited to 500 requests a minute per caller (one limit per person, one per organization API key's organization, from any address), at most 100 addresses a call: one call per player caps a matchmaker at about 8 lookups a second, so batch up to 100 addresses a call. An address GeoIP cannot place answers located false, the first listed area (us-east when none are listed) and region and countryCode null. Addresses are never stored or logged. A 400 never repeats a submitted value. Each area you queue by needs a server pool in it for fast starts.",
+        "description": "Places each player in a queue area: send the players' addresses (playerIps) and the areas you run servers in (areas; left out: every area, latam only while one of its cities is switched on), get one entry per address in request order: the nearest listed area, its nearest region, and the country. An area's Vultr cities count for distance like its other regions, whether or not they are enabled for your game, but region names a Vultr city only in an area with no DigitalOcean region (latam: VSAO, VMEX or VSCL); elsewhere it is the area's nearest DigitalOcean region (Indianapolis: us-central, MKC1). Queue players by area, then start the session with region set to the area's id (sessions.createCredit and the like) for the players who share it. Needs a signed-in caller (a website sign-in, a personal API key or an organization API key), no permission. Rate limited to 500 requests a minute per caller (one limit per person, one per organization API key's organization, from any address), at most 100 addresses a call: one call per player caps a matchmaker at about 8 lookups a second, so batch up to 100 addresses a call. An address GeoIP cannot place answers located false, the first listed area (us-east when none are listed) and region and countryCode null. Addresses are never stored or logged. A 400 never repeats a submitted value. Each area you queue by needs a server pool in it for fast starts; latam (Latin America) takes no server pool, and starts only a game enabled for its cities (GET /regions/areas with gameKey lists it only then): list your own areas when you do not run it.",
         "summary": "Place each player in a queue area: { playerIps, areas? } (IPv4/IPv6, at most 100)",
         "operationId": "regions.playerAreas",
         "tags": [

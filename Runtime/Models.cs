@@ -12,7 +12,7 @@ namespace SplatterVault
     /// Unity saves enum fields (e.g. <c>[SerializeField] Region region</c>) by their integer
     /// value, so new regions are only ever appended at the end. Never insert, reorder or
     /// remove members: that silently changes the region saved in existing scenes and prefabs.
-    /// The Vultr regions (VDFW, VORD, VMIA, VLAX) only work where the platform has switched that
+    /// The Vultr regions (VDFW, VORD, VMIA, VLAX, VSAO, VMEX, VSCL) only work where the platform has switched that
     /// Vultr city on for your game; otherwise the API normally refuses the create (HTTP 400).
     /// A DigitalOcean region never falls back to Vultr.
     /// </summary>
@@ -44,7 +44,12 @@ namespace SplatterVault
         VDFW,   // Dallas (Vultr)
         VORD,   // Chicago (Vultr)
         VMIA,   // Miami (Vultr)
-        VLAX    // Los Angeles (Vultr)
+        VLAX,   // Los Angeles (Vultr)
+
+        // Added in 4.0.0 (appended again, saved integer values above unchanged)
+        VSAO,   // Sao Paulo (Vultr)
+        VMEX,   // Mexico City (Vultr)
+        VSCL    // Santiago (Vultr)
     }
 
     /// <summary>
@@ -84,6 +89,8 @@ namespace SplatterVault
         public const string SouthAsia = "south-asia";
         /// <summary>Oceania (Sydney).</summary>
         public const string Oceania = "oceania";
+        /// <summary>Latin America (Sao Paulo, Mexico City, Santiago; Vultr cities only, for sessions, never pools).</summary>
+        public const string Latam = "latam";
 
         /// <summary>
         /// The areas the API serves today, in its display order. The API can add areas: use
@@ -91,7 +98,7 @@ namespace SplatterVault
         /// </summary>
         public static readonly IReadOnlyList<string> All = Array.AsReadOnly(new[]
         {
-            UsEast, UsCentral, UsWest, Europe, SoutheastAsia, SouthAsia, Oceania
+            UsEast, UsCentral, UsWest, Europe, SoutheastAsia, SouthAsia, Oceania, Latam
         });
     }
 
@@ -136,8 +143,8 @@ namespace SplatterVault
         /// <summary>The most addresses one call may carry.</summary>
         internal const int MaxIps = 100;
 
-        /// <summary>The most areas one call may list.</summary>
-        internal const int MaxAreas = 7;
+        /// <summary>The most areas one call may list: every area the SDK knows (<see cref="RegionArea.All"/>).</summary>
+        internal static int MaxAreas => RegionArea.All.Count;
 
         /// <summary>Throws ArgumentException unless the input is one the API accepts (checked before anything is sent).</summary>
         internal static void Validate(IList<string> playerIps, IList<string> areas)
@@ -1131,7 +1138,10 @@ namespace SplatterVault
         /// <summary>The area to queue the player in. An unplaced address gets the first area listed (us-east when none).</summary>
         public string area;
 
-        /// <summary>The player's nearest region code such as "NYC3", or null when not located.</summary>
+        /// <summary>
+        /// The area's nearest DigitalOcean region code to the player, such as "NYC3", or null when not located. For
+        /// Latin America (latam), which has no DigitalOcean region, it is a Vultr city ("VSAO", "VMEX" or "VSCL").
+        /// </summary>
         public string region;
 
         /// <summary>Two-letter country code, or null when not located.</summary>

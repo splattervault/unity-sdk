@@ -49,7 +49,9 @@ namespace SplatterVault.Core.Tests
             Assert.ThrowsException<ArgumentException>(() => PlayerAreasRequest.Validate(Ips(1), new List<string> { "" }));
             Assert.ThrowsException<ArgumentException>(() => PlayerAreasRequest.Validate(Ips(1), new List<string> { null }));
             Assert.ThrowsException<ArgumentException>(() =>
-                PlayerAreasRequest.Validate(Ips(1), Enumerable.Repeat("us-east", 8).ToList()));
+                PlayerAreasRequest.Validate(Ips(1), Enumerable.Repeat("us-east", RegionArea.All.Count + 1).ToList()));
+            PlayerAreasRequest.Validate(Ips(1), RegionArea.All.ToList());
+            Assert.AreEqual(8, PlayerAreasRequest.MaxAreas);
             PlayerAreasRequest.Validate(Ips(1), new List<string> { "us-east", "europe" });
         }
 

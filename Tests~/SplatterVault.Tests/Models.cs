@@ -35,7 +35,12 @@ namespace SplatterVault
         VDFW,   // Dallas (Vultr)
         VORD,   // Chicago (Vultr)
         VMIA,   // Miami (Vultr)
-        VLAX    // Los Angeles (Vultr)
+        VLAX,   // Los Angeles (Vultr)
+
+        // Added in 4.0.0 (appended again, saved integer values above unchanged)
+        VSAO,   // Sao Paulo (Vultr)
+        VMEX,   // Mexico City (Vultr)
+        VSCL    // Santiago (Vultr)
     }
 
     public static class EnumExtensions

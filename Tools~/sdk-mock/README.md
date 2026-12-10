@@ -107,7 +107,9 @@ Regions (public): `GET /regions/areas` (`gameKey`, `for=sessions|pools`; `Cache-
 
 Regions (keyed): `POST /regions/player-areas` (any `X-API-Key` or `Authorization` header counts as signed in; none is
 401). It reads `areas` as the API does (`US_EAST`, `us east` and `us-east` are the same area; one listed twice is
-400) and answers each address in request order. The mock has no GeoIP and **does not compute distance**: it places
+400; `latam` is accepted, and a placed address there gets region `VSAO`) and answers each address in request order.
+Without `areas` it chooses among the seven other areas: the API adds `latam` to its default only while one of its
+cities is switched on, and this mock switches none on. The mock has no GeoIP and **does not compute distance**: it places
 `203.0.113.x` in `us-east` (US) and `198.51.100.x` in `europe` (DE). A placed address is always `located: true`: its
 own area when listed, else the first listed area (the API answers the nearest listed one), with that area's first
 region. Any other address is not placed: `located: false`, the first listed area, `region` and `countryCode` null.

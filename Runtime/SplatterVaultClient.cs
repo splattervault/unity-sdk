@@ -661,7 +661,7 @@ namespace SplatterVault
         /// one call.
         /// </summary>
         /// <param name="playerIps">1 to 100 addresses (never stored).</param>
-        /// <param name="areas">Optional 1 to 7 area ids to choose from; null for all areas.</param>
+        /// <param name="areas">Optional 1 to 8 area ids (one per <see cref="RegionArea.All"/> entry) to choose from; null for all areas (latam only while one of its cities is switched on).</param>
         /// <param name="onSuccess">Optional callback with the answer.</param>
         /// <param name="onError">Optional callback with the error message (the exception is still thrown).</param>
         /// <exception cref="ArgumentException">The input is outside those limits (nothing is sent).</exception>

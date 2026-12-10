@@ -43,8 +43,10 @@ namespace SplatterVault.Core.Tests
             Assert.AreEqual("south-asia", RegionArea.SouthAsia);
             Assert.AreEqual("oceania", RegionArea.Oceania);
             CollectionAssert.AreEqual(
-                new[] { "us-east", "us-central", "us-west", "europe", "southeast-asia", "south-asia", "oceania" },
+                new[] { "us-east", "us-central", "us-west", "europe", "southeast-asia", "south-asia", "oceania", "latam" },
                 RegionArea.All.ToArray());
+            Assert.AreEqual(8, RegionArea.All.Count);
+            Assert.AreEqual("latam", RegionArea.Latam);
         }
 
         [TestMethod]
@@ -74,9 +76,15 @@ namespace SplatterVault.Core.Tests
             var names = Enum.GetNames(typeof(Region));
             CollectionAssert.AreEqual(
                 new[] { "NYC1", "NYC3", "ATL1", "RIC1", "TOR1", "SFO2", "SFO3", "LON1", "AMS3", "FRA1", "SGP1", "BLR1",
-                        "SYD1", "MKC1", "VDFW", "VORD", "VMIA", "VLAX" },
+                        "SYD1", "MKC1", "VDFW", "VORD", "VMIA", "VLAX", "VSAO", "VMEX", "VSCL" },
                 names);
             Assert.AreEqual(17, (int)Region.VLAX);
+            Assert.AreEqual(18, (int)Region.VSAO);
+            Assert.AreEqual(19, (int)Region.VMEX);
+            Assert.AreEqual(20, (int)Region.VSCL);
+            Assert.AreEqual("VSAO", Region.VSAO.ToApiString());
+            Assert.AreEqual("VMEX", Region.VMEX.ToApiString());
+            Assert.AreEqual("VSCL", Region.VSCL.ToApiString());
         }
 
         // ---- CreateSessionRequest ----------------------------------------------------------------------------------
