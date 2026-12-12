@@ -27,6 +27,8 @@
     <Compile Include="../../Runtime/Players/SvUnixPermissions.cs" Link="Runtime/SvUnixPermissions.cs" />
     <!-- The server client's JSON models (plain C# and Newtonsoft.Json, no UnityEngine): session helpers such as GetJoinPort. -->
     <Compile Include="../../Runtime/Models.cs" Link="Runtime/Models.cs" />
+    <!-- The always-on helper (plain C#, no UnityEngine): ReportPlayerCount. -->
+    <Compile Include="../../Runtime/AlwaysOn.cs" Link="Runtime/AlwaysOn.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="$(TestSdkVersion)" />

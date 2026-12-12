@@ -20,7 +20,7 @@ Or add directly to `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.6"
+    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.7"
   }
 }
 ```
@@ -274,6 +274,18 @@ Debug.Log($"Connect to {session.GetJoinHost()}:{session.GetJoinPort()}");
 // 6. Stop when done
 StopSessionResult result = await client.StopCreditSessionAsync(session.id);
 Debug.Log($"Cost: {result.totalCost} credits ({result.totalHours} hours)");
+```
+
+## Always-on servers: show your player count
+
+On an always-on (Master / API) server, call `AlwaysOn.ReportPlayerCount` whenever the number of players in your game changes, and at least once a minute. The server's page then shows that count; without it the page shows network connections only. A count older than 2 minutes is ignored. It needs an always-on server with agent 1.2.0 or later, and does nothing anywhere else (`SV_STATUS_FILE` is not set there). It throws `ArgumentOutOfRangeException` unless the count is from 0 to 100000, and never throws because of the disk.
+
+```csharp
+#if UNITY_SERVER || UNITY_EDITOR
+using SplatterVault;
+
+AlwaysOn.ReportPlayerCount(connectedPlayers.Count); // on every join and leave, and on a timer every 30 seconds
+#endif
 ```
 
 ## Step-by-Step Guide

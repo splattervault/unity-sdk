@@ -5,7 +5,10 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.0.0-preview.7] - 2026-12-12
+
+### Added
+- `AlwaysOn.ReportPlayerCount(int count)` (namespace `SplatterVault`): tells a SplatterVault always-on (Master / API) server how many players are in your game, by writing the file named by `SV_STATUS_FILE` (a new file, then replaced over the old one). Does nothing when `SV_STATUS_FILE` is not set; throws `ArgumentOutOfRangeException` unless `count` is from 0 to 100000; never throws because of the disk. Call it whenever the count changes and at least once a minute: a count older than 2 minutes is ignored. Needs an always-on server with agent 1.2.0 or later.
 
 ## [4.0.0-preview.6] - 2026-12-09
 
