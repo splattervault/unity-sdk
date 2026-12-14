@@ -292,13 +292,25 @@ AlwaysOn.ReportPlayerCount(connectedPlayers.Count); // on every join and leave, 
 
 A player of your game can connect their SplatterVault account to your game once, and then start servers that are paid from their own credits (counted against a monthly limit they choose). This is for your **backend**: every call below uses your **organization** API key (it needs the "Start servers for connected players" permission), so it belongs in a dedicated server, your web backend or the Editor, never in a game client build. Game clients cannot make these calls: they hold no key and call your backend instead. The samples keep the key in `SV_API_KEY` and compile only under `#if UNITY_SERVER || UNITY_EDITOR`.
 
+All the samples below use the org key through `client`, so they are server-only: keep them under `#if UNITY_SERVER || UNITY_EDITOR`, with the key read from `SV_API_KEY`.
+
 **1. Connect.** Ask for a link, then send the player's browser to it:
 
 ```csharp
 #if UNITY_SERVER || UNITY_EDITOR
+using System;
+using System.Security.Cryptography;
+using SplatterVault;
+
 // state: 16 to 512 random characters, new for each link. Keep it with the player's browser session on your site
 // (a cookie or server-side session): it is how you know the player who comes back is the one you sent.
-string state = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
+string state;
+using (var rng = RandomNumberGenerator.Create())
+{
+    var bytes = new byte[24];
+    rng.GetBytes(bytes);
+    state = Convert.ToBase64String(bytes);
+}
 PlayerConnectStart link = await client.StartPlayerConnectAsync(
     gameId: 7, playerId: player.Id, playerDisplayName: player.Name,
     redirectUri: "https://play.example.com/splattervault/return", // one of the game's registered player-servers addresses
@@ -307,16 +319,23 @@ PlayerConnectStart link = await client.StartPlayerConnectAsync(
 #endif
 ```
 
-The player approves on SplatterVault and comes back to your `redirectUri` with `?code=...&state=...`. First check that `state` is the one you saved for **that player's browser session** and refuse it otherwise. Then trade the code straight away: a code works **once, within 60 seconds**, for your organization only.
+The player approves on SplatterVault and comes back to your `redirectUri` with `?code=...&state=...`. First check that `state` is the one you saved for **that player's browser session** and refuse it otherwise. Make `state` single-use: delete it once the exchange is done or refused. Then trade the code straight away: a code works **once, within 60 seconds**, for your organization only.
 
 ```csharp
+#if UNITY_SERVER || UNITY_EDITOR
 PlayerConnection connection = await client.ExchangePlayerConnectAsync(code, "https://play.example.com/splattervault/return");
 // connection.connected is true now, with spending on and the limit the player chose (connection.spending).
+#endif
 ```
+
+After the exchange, check that `connection.playerId` is the player who started the connect, and treat anything else as a failure.
 
 **2. Check, start, list, stop.**
 
 ```csharp
+#if UNITY_SERVER || UNITY_EDITOR
+using System.Collections.Generic;
+
 PlayerConnection c = await client.GetPlayerConnectionAsync(player.Id, gameId: 7);
 if (!c.connected) { /* offer Connect */ }
 else if (c.needsCredits) { /* send the player to c.buyUrl */ }
@@ -334,6 +353,7 @@ else if (c.canStart)
 
 List<PlayerServerSummary> servers = await client.ListPlayerServersAsync(player.Id, gameId: 7); // running ones and the newest 20
 await client.StopPlayerServerAsync(player.Id, servers[0].id);
+#endif
 ```
 
 A player has at most 2 running servers per game. Starts are limited to 5 a minute per player and 60 a minute per key, and `StartPlayerConnectAsync` to 120 a minute per key (429 `rate_limited`, see `RetryAfter`). `GetPlayerConnectionAsync`, `ListPlayerServersAsync` and `StopPlayerServerAsync` keep working while SplatterVault has player servers switched off, so you can always stop a server; connecting and starting answer 503 `off`.
@@ -343,10 +363,12 @@ A player has at most 2 running servers per game. Starts are limited to 5 a minut
 **Errors.** The calls throw `SvApiException` (an `Exception`, so existing `catch (Exception)` code still works): act on `ErrorCode`, never on the message.
 
 ```csharp
+#if UNITY_SERVER || UNITY_EDITOR
 try { await client.StartPlayerServerAsync(player.Id, 7, 3); }
 catch (SvApiException e) when (e.Is("insufficient_credits")) { OfferBuy(e.BuyUrl); }
 catch (SvApiException e) when (e.Is("not_connected") || e.Is("spending_off") || e.Is("spending_limit_reached")) { /* ask the player to connect or change their limit */ }
 catch (SvApiException e) when (e.Is("too_many_servers")) { /* list and reuse */ }
+#endif
 ```
 
 Other codes: `bad_launch_args` (a launch option players may not set), `rate_limited`, `forbidden` (not an organization key with the permission), `unknown_player`, `game_not_enabled`, `invalid_code` and `identity_in_use` (the exchange).
