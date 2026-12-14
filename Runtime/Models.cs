@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using SplatterVault.Core;
 
 namespace SplatterVault
 {
@@ -1242,5 +1243,290 @@ namespace SplatterVault
     {
         public string token;
         public string refreshToken;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Player servers (studio backend, organization API key only): connect a player of your game to a SplatterVault
+    // account, then start, list and stop servers that the player pays for. Server code only: never a game build.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// What the player-server calls check and send (kept free of UnityEngine so the unit tests check it). Every check
+    /// mirrors the API's own limits and throws <see cref="ArgumentException"/> before anything is sent.
+    /// </summary>
+    internal static class PlayerServersRequest
+    {
+        internal const int MinStateLength = 16;
+        internal const int MaxStateLength = 512;
+        internal const int MaxNameLength = 64;
+        internal const int MinMonthlyLimit = 25;
+        internal const int MaxMonthlyLimit = 100000;
+        internal const int MinIdleTimeoutMinutes = 5;
+        internal const int MaxIdleTimeoutMinutes = 1440;
+
+        internal const string ConnectPath = "/studio/player-connect";
+        internal const string ExchangePath = "/studio/player-connect/exchange";
+
+        private static void RequireText(string value, string name)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                throw new ArgumentException(name + " is required", name);
+        }
+
+        private static void RequireGameId(int gameId)
+        {
+            if (gameId <= 0)
+                throw new ArgumentException("gameId must be your game's id (a positive number)", nameof(gameId));
+        }
+
+        private static void RequireName(string value, string name)
+        {
+            if (value.Trim().Length > MaxNameLength)
+                throw new ArgumentException(name + " is at most " + MaxNameLength + " characters", name);
+        }
+
+        /// <summary>POST /studio/player-connect body; <c>suggestedMonthlyLimit</c> is left out when null.</summary>
+        internal static string ConnectJson(int gameId, string playerId, string playerDisplayName, string redirectUri,
+            string state, int? suggestedMonthlyLimit)
+        {
+            RequireGameId(gameId);
+            RequireText(playerId, nameof(playerId));
+            RequireText(playerDisplayName, nameof(playerDisplayName));
+            RequireName(playerDisplayName, nameof(playerDisplayName));
+            RequireText(redirectUri, nameof(redirectUri));
+            RequireText(state, nameof(state));
+            if (state.Length < MinStateLength || state.Length > MaxStateLength)
+                throw new ArgumentException("state is " + MinStateLength + " to " + MaxStateLength +
+                    " characters: a random value for each link, tied to the player's browser session", nameof(state));
+            if (suggestedMonthlyLimit.HasValue &&
+                (suggestedMonthlyLimit.Value < MinMonthlyLimit || suggestedMonthlyLimit.Value > MaxMonthlyLimit))
+                throw new ArgumentException("suggestedMonthlyLimit is " + MinMonthlyLimit + " to " + MaxMonthlyLimit +
+                    " credits (or leave it null)", nameof(suggestedMonthlyLimit));
+
+            var body = new JObject
+            {
+                ["gameId"] = gameId,
+                ["playerId"] = playerId,
+                ["playerDisplayName"] = playerDisplayName,
+                ["redirectUri"] = redirectUri,
+                ["state"] = state
+            };
+            if (suggestedMonthlyLimit.HasValue)
+                body["suggestedMonthlyLimit"] = suggestedMonthlyLimit.Value;
+            return body.ToString(Formatting.None);
+        }
+
+        /// <summary>POST /studio/player-connect/exchange body.</summary>
+        internal static string ExchangeJson(string code, string redirectUri)
+        {
+            RequireText(code, nameof(code));
+            RequireText(redirectUri, nameof(redirectUri));
+            return new JObject { ["code"] = code, ["redirectUri"] = redirectUri }.ToString(Formatting.None);
+        }
+
+        private static string PlayerPath(string playerId)
+        {
+            RequireText(playerId, nameof(playerId));
+            return "/studio/players/" + Uri.EscapeDataString(playerId);
+        }
+
+        /// <summary>GET /studio/players/{playerId}/connection?gameId=.</summary>
+        internal static string ConnectionPath(string playerId, int gameId)
+        {
+            RequireGameId(gameId);
+            return PlayerPath(playerId) + "/connection?gameId=" + gameId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>POST /studio/players/{playerId}/servers (start).</summary>
+        internal static string ServersPath(string playerId) => PlayerPath(playerId) + "/servers";
+
+        /// <summary>GET /studio/players/{playerId}/servers?gameId=.</summary>
+        internal static string ListPath(string playerId, int gameId)
+        {
+            RequireGameId(gameId);
+            return ServersPath(playerId) + "?gameId=" + gameId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>POST /studio/players/{playerId}/servers/{sessionId}/stop.</summary>
+        internal static string StopPath(string playerId, int sessionId)
+        {
+            if (sessionId <= 0)
+                throw new ArgumentException("sessionId must be the server's id from the start (a positive number)", nameof(sessionId));
+            return ServersPath(playerId) + "/" + sessionId.ToString(CultureInfo.InvariantCulture) + "/stop";
+        }
+
+        /// <summary>POST /studio/players/{playerId}/servers body; the optional fields are left out when null.</summary>
+        internal static string StartJson(int gameId, int serverSizeId, string requestedArea, string friendlyName,
+            IDictionary<string, string> launchArgs, int? idleTimeoutMinutes)
+        {
+            RequireGameId(gameId);
+            if (serverSizeId <= 0)
+                throw new ArgumentException("serverSizeId must be one of the game's server sizes (a positive number)", nameof(serverSizeId));
+            if (requestedArea != null && requestedArea.Trim().Length == 0)
+                throw new ArgumentException("requestedArea must be an area id such as \"us-east\" (or leave it null)", nameof(requestedArea));
+            if (friendlyName != null)
+            {
+                RequireText(friendlyName, nameof(friendlyName));
+                RequireName(friendlyName, nameof(friendlyName));
+            }
+            if (idleTimeoutMinutes.HasValue &&
+                (idleTimeoutMinutes.Value < MinIdleTimeoutMinutes || idleTimeoutMinutes.Value > MaxIdleTimeoutMinutes))
+                throw new ArgumentException("idleTimeoutMinutes is " + MinIdleTimeoutMinutes + " to " +
+                    MaxIdleTimeoutMinutes + " (or leave it null)", nameof(idleTimeoutMinutes));
+
+            var body = new JObject { ["gameId"] = gameId, ["serverSizeId"] = serverSizeId };
+            if (requestedArea != null) body["requestedArea"] = requestedArea;
+            if (friendlyName != null) body["friendlyName"] = friendlyName;
+            if (launchArgs != null && launchArgs.Count > 0)
+            {
+                var args = new JObject();
+                foreach (var pair in launchArgs)
+                {
+                    if (string.IsNullOrWhiteSpace(pair.Key))
+                        throw new ArgumentException("launchArgs must not hold a blank flag", nameof(launchArgs));
+                    args[pair.Key] = pair.Value;
+                }
+                body["launchArgs"] = args;
+            }
+            if (idleTimeoutMinutes.HasValue) body["idleTimeoutMinutes"] = idleTimeoutMinutes.Value;
+            return body.ToString(Formatting.None);
+        }
+    }
+
+    /// <summary>
+    /// Makes the exception <see cref="SplatterVaultClient"/> throws for a refused request (kept free of UnityEngine so
+    /// the unit tests check it). It is a <see cref="SvApiException"/>: <c>ErrorCode</c> is the API's <c>error</c>
+    /// (<c>insufficient_credits</c>, <c>spending_off</c>, <c>not_connected</c>, ...), <c>Status</c> the HTTP status and
+    /// <c>BuyUrl</c> the page where a player buys credits when the answer names one. The message keeps the
+    /// "API Error: ..." text older code logged.
+    /// </summary>
+    internal static class ApiFailure
+    {
+        internal static SvApiException From(int status, string body, string transportError)
+        {
+            var answer = new SvHttpResponse(status, body);
+            string errorMessage = transportError;
+            if (!string.IsNullOrEmpty(body))
+            {
+                try
+                {
+                    ApiError error = JsonConvert.DeserializeObject<ApiError>(body);
+                    if (error != null && !string.IsNullOrEmpty(error.message))
+                        errorMessage = string.IsNullOrEmpty(error.name) ? error.message : error.name + ": " + error.message;
+                }
+                catch
+                {
+                    errorMessage = body;
+                }
+            }
+
+            SvApiException parsed = SvApiException.FromResponse(answer, DateTimeOffset.UtcNow);
+            return new SvApiException(status, parsed.ErrorCode, "API Error: " + errorMessage, parsed.Details,
+                parsed.RetryAfter, parsed.ErrorName, parsed.Errors, buyUrl: parsed.BuyUrl);
+        }
+    }
+
+    /// <summary>Answer from POST /studio/player-connect: send the player's browser to <see cref="authorizeUrl"/>.</summary>
+    [Serializable]
+    public class PlayerConnectStart
+    {
+        /// <summary>The SplatterVault page where the player approves. Works once, for <see cref="expiresIn"/> seconds.</summary>
+        public string authorizeUrl;
+
+        /// <summary>Seconds the link works (10 minutes).</summary>
+        public int expiresIn;
+    }
+
+    /// <summary>A player's spending on SplatterVault servers this month, in credits.</summary>
+    [Serializable]
+    public class PlayerSpending
+    {
+        /// <summary>False when the player turned starting servers on their account off.</summary>
+        public bool enabled;
+
+        /// <summary>The monthly limit the player chose; null when they set none.</summary>
+        public double? monthlyLimit;
+
+        public double spentThisMonth;
+
+        /// <summary>What is left of the monthly limit this month.</summary>
+        public double remaining;
+    }
+
+    /// <summary>
+    /// A player's connection to your game: the answer of the code exchange and of
+    /// <see cref="SplatterVaultClient.GetPlayerConnectionAsync"/>. The player's balance is never told.
+    /// </summary>
+    [Serializable]
+    public class PlayerConnection
+    {
+        public string playerId;
+
+        /// <summary>False for a player who never connected or disconnected (not an error).</summary>
+        public bool connected;
+
+        public PlayerSpending spending;
+
+        /// <summary>
+        /// True when a server can start now: connected, spending on, and the monthly limit and the way to pay both
+        /// cover a few minutes of the game's cheapest size. Only in the connection answer, not the exchange's.
+        /// </summary>
+        public bool canStart;
+
+        /// <summary>
+        /// A SplatterVault page where the player buys credits and is sent back to your game's registered address;
+        /// set when <see cref="needsCredits"/> is true, else null.
+        /// </summary>
+        public string buyUrl;
+
+        /// <summary>True when the player cannot start a server because their credits do not cover it: offer <see cref="buyUrl"/>.</summary>
+        public bool needsCredits;
+    }
+
+    /// <summary>Answer from POST /studio/players/{playerId}/servers.</summary>
+    [Serializable]
+    public class StartedPlayerServer
+    {
+        /// <summary>The server's session id: use it to stop the server.</summary>
+        public int id;
+
+        /// <summary>The join code players type in, when there is one.</summary>
+        public string code;
+
+        /// <summary>"Pending" while a new server starts, then "Active".</summary>
+        public string status;
+
+        public string friendlyName;
+
+        /// <summary>How players join; null while a new server has no address yet (poll <see cref="SplatterVaultClient.ListPlayerServersAsync"/>).</summary>
+        public SessionConnectionInfo connection;
+    }
+
+    /// <summary>One server of <see cref="SplatterVaultClient.ListPlayerServersAsync"/>.</summary>
+    [Serializable]
+    public class PlayerServerSummary
+    {
+        public int id;
+        public string code;
+        public string status;
+        public string friendlyName;
+        public string createdAt;
+
+        /// <summary>When it stopped; null while it runs.</summary>
+        public string stoppedAt;
+
+        /// <summary>Why it stopped; null while it runs.</summary>
+        public string stopReason;
+
+        /// <summary>How players join; null while a new server starts and once it stopped.</summary>
+        public SessionConnectionInfo connection;
+    }
+
+    /// <summary>Answer from POST /studio/players/{playerId}/servers/{sessionId}/stop.</summary>
+    [Serializable]
+    public class StopPlayerServerResult
+    {
+        public int id;
+        public string status;
     }
 }

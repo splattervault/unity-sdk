@@ -5,6 +5,17 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0-preview.8] - 2026-12-13
+
+**Player servers.** Your backend can connect a player of your game to a SplatterVault account and start servers that the player pays for. Organization API key only, server side only (never a game build).
+
+### Added
+- `SplatterVaultClient.StartPlayerConnectAsync`, `ExchangePlayerConnectAsync`, `GetPlayerConnectionAsync`, `StartPlayerServerAsync`, `ListPlayerServersAsync` and `StopPlayerServerAsync` (the studio API's player-server routes), with the models `PlayerConnectStart`, `PlayerConnection` (`spending`, `canStart`, `buyUrl`, `needsCredits`), `PlayerSpending`, `StartedPlayerServer`, `PlayerServerSummary` and `StopPlayerServerResult`. Input is checked before anything is sent (`ArgumentException`). The README's "Player servers" section covers the connect flow (`state` tied to the player's browser session, the 60-second code exchange), start, list and stop, and org keys staying server side.
+- `SvApiException.BuyUrl`: the SplatterVault page where a player buys credits, set on an `insufficient_credits` refusal.
+
+### Changed
+- `SplatterVaultClient` now throws `SvApiException` (a subclass of `Exception`) for a refused request, with `Status` and `ErrorCode` from the API's answer, instead of a plain `Exception`. The message is unchanged apart from a missing error name no longer leaving a leading ": ".
+
 ## [4.0.0-preview.7] - 2026-12-12
 
 ### Added

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using SplatterVault.Core;
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -935,6 +936,195 @@ namespace SplatterVault
 
         #endregion
 
+        #region Player Servers
+
+        // Server or backend code only, with an ORGANIZATION key that holds "Start servers for connected players". A
+        // game client must never hold that key. Every call below throws SvApiException on a refusal: ErrorCode is the
+        // API's code (insufficient_credits, spending_off, not_connected, too_many_servers, ...), Status the HTTP status
+        // and BuyUrl the page where the player buys credits (insufficient_credits).
+
+        /// <summary>
+        /// Start connecting one of your players to a SplatterVault account (POST /studio/player-connect). Send the
+        /// player's browser to <see cref="PlayerConnectStart.authorizeUrl"/> (it works once, for 10 minutes); the
+        /// player approves and comes back to <paramref name="redirectUri"/> with a <c>code</c> and your <c>state</c>.
+        /// </summary>
+        /// <param name="gameId">Your game's id.</param>
+        /// <param name="playerId">The player's SplatterVault player id (the <c>sub</c> of their player token).</param>
+        /// <param name="playerDisplayName">Shown on the approval page, 1 to 64 characters.</param>
+        /// <param name="redirectUri">One of the game's registered player-servers addresses.</param>
+        /// <param name="state">16 to 512 characters, random for each link and tied to the player's browser session on your site (a cookie or server-side session): when the player returns, refuse a <c>state</c> that is not theirs before you exchange the code.</param>
+        /// <param name="suggestedMonthlyLimit">Prefills the monthly limit the player chooses, 25 to 100000 credits (default 500).</param>
+        public async Task<PlayerConnectStart> StartPlayerConnectAsync(
+            int gameId,
+            string playerId,
+            string playerDisplayName,
+            string redirectUri,
+            string state,
+            int? suggestedMonthlyLimit = null,
+            Action<PlayerConnectStart> onSuccess = null,
+            Action<string> onError = null)
+        {
+            try
+            {
+                string json = PlayerServersRequest.ConnectJson(gameId, playerId, playerDisplayName, redirectUri, state, suggestedMonthlyLimit);
+                string response = await PostAsync(PlayerServersRequest.ConnectPath, json);
+                PlayerConnectStart result = Deserialize<PlayerConnectStart>(response);
+                onSuccess?.Invoke(result);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Trade the <c>code</c> the player came back with (POST /studio/player-connect/exchange). A code works once,
+        /// within 60 seconds, so exchange it as soon as you have checked <c>state</c>. Only now is the player
+        /// connected, with spending on and the monthly limit they chose. <paramref name="redirectUri"/> is the same
+        /// address as in <see cref="StartPlayerConnectAsync"/>.
+        /// </summary>
+        public async Task<PlayerConnection> ExchangePlayerConnectAsync(
+            string code,
+            string redirectUri,
+            Action<PlayerConnection> onSuccess = null,
+            Action<string> onError = null)
+        {
+            try
+            {
+                string json = PlayerServersRequest.ExchangeJson(code, redirectUri);
+                string response = await PostAsync(PlayerServersRequest.ExchangePath, json);
+                PlayerConnection result = Deserialize<PlayerConnection>(response);
+                onSuccess?.Invoke(result);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Whether a player is connected, their spending this month and whether a server can start now
+        /// (GET /studio/players/{playerId}/connection). A player who is not connected answers
+        /// <c>connected</c> false (not an error). When <see cref="PlayerConnection.needsCredits"/> is true, send the
+        /// player to <see cref="PlayerConnection.buyUrl"/>. Keeps working while player servers are switched off.
+        /// </summary>
+        public async Task<PlayerConnection> GetPlayerConnectionAsync(
+            string playerId,
+            int gameId,
+            Action<PlayerConnection> onSuccess = null,
+            Action<string> onError = null)
+        {
+            try
+            {
+                string response = await GetAsync(PlayerServersRequest.ConnectionPath(playerId, gameId));
+                PlayerConnection result = Deserialize<PlayerConnection>(response);
+                onSuccess?.Invoke(result);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Start a server for a connected player, paid from the player's SplatterVault account
+        /// (POST /studio/players/{playerId}/servers). It goes on a free warm server when one is ready, else a new one
+        /// starts (<c>status</c> "Pending", <c>connection</c> null until it has an address: poll
+        /// <see cref="ListPlayerServersAsync"/>). At most 2 running servers per player and game. Refusals:
+        /// <c>insufficient_credits</c> (402, with <c>BuyUrl</c>), <c>not_connected</c>, <c>spending_off</c>,
+        /// <c>spending_limit_reached</c>, <c>too_many_servers</c> (409), <c>bad_launch_args</c>, <c>rate_limited</c> (429).
+        /// </summary>
+        /// <param name="playerId">The player's SplatterVault player id.</param>
+        /// <param name="gameId">Your game's id.</param>
+        /// <param name="serverSizeId">One of the game's server sizes.</param>
+        /// <param name="friendlyName">1 to 64 characters (default: the game's name followed by lobby).</param>
+        /// <param name="launchArgs">Only the launch arguments the game lets players set, as flag to value (anything else is <c>bad_launch_args</c>).</param>
+        /// <param name="idleTimeoutMinutes">Stops the server after this many minutes with nobody connected, 5 to 1440 (it cannot be turned off).</param>
+        /// <param name="requestedArea">An area id such as "us-east" (see <see cref="RegionArea"/>); default: the usual default.</param>
+        public async Task<StartedPlayerServer> StartPlayerServerAsync(
+            string playerId,
+            int gameId,
+            int serverSizeId,
+            string friendlyName = null,
+            IDictionary<string, string> launchArgs = null,
+            int? idleTimeoutMinutes = null,
+            string requestedArea = null,
+            Action<StartedPlayerServer> onSuccess = null,
+            Action<string> onError = null)
+        {
+            try
+            {
+                string json = PlayerServersRequest.StartJson(gameId, serverSizeId, requestedArea, friendlyName, launchArgs, idleTimeoutMinutes);
+                string response = await PostAsync(PlayerServersRequest.ServersPath(playerId), json);
+                StartedPlayerServer result = Deserialize<StartedPlayerServer>(response);
+                onSuccess?.Invoke(result);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// A player's servers that you started for the game: every running one and the newest 20, newest first
+        /// (GET /studio/players/{playerId}/servers). A server's <c>connection</c> is null while a new one starts and
+        /// once it stopped. Keeps working while player servers are switched off.
+        /// </summary>
+        public async Task<List<PlayerServerSummary>> ListPlayerServersAsync(
+            string playerId,
+            int gameId,
+            Action<List<PlayerServerSummary>> onSuccess = null,
+            Action<string> onError = null)
+        {
+            try
+            {
+                string response = await GetAsync(PlayerServersRequest.ListPath(playerId, gameId));
+                List<PlayerServerSummary> result = Deserialize<List<PlayerServerSummary>>(response) ?? new List<PlayerServerSummary>();
+                onSuccess?.Invoke(result);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Stop a server you started for the player (POST /studio/players/{playerId}/servers/{sessionId}/stop). A
+        /// running server is stopped and charged up to the stop; one still starting is cancelled; one already stopped
+        /// answers its status. Keeps working while player servers are switched off.
+        /// </summary>
+        public async Task<StopPlayerServerResult> StopPlayerServerAsync(
+            string playerId,
+            int sessionId,
+            Action<StopPlayerServerResult> onSuccess = null,
+            Action<string> onError = null)
+        {
+            try
+            {
+                string response = await PostAsync(PlayerServersRequest.StopPath(playerId, sessionId), "{}");
+                StopPlayerServerResult result = Deserialize<StopPlayerServerResult>(response);
+                onSuccess?.Invoke(result);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+                throw;
+            }
+        }
+
+        #endregion
+
         #region HTTP Methods
 
         private Task<string> GetAsync(string endpoint)
@@ -1012,25 +1202,9 @@ namespace SplatterVault
 
             if (request.result != UnityWebRequest.Result.Success)
             {
-                string errorMessage = request.error;
-
-                if (!string.IsNullOrEmpty(request.downloadHandler?.text))
-                {
-                    try
-                    {
-                        ApiError error = JsonConvert.DeserializeObject<ApiError>(request.downloadHandler.text, SerializerSettings);
-                        if (error != null && !string.IsNullOrEmpty(error.message))
-                        {
-                            errorMessage = $"{error.name}: {error.message}";
-                        }
-                    }
-                    catch
-                    {
-                        errorMessage = request.downloadHandler.text;
-                    }
-                }
-
-                throw new Exception($"API Error: {errorMessage}");
+                // An SvApiException (still an Exception, with the same "API Error: ..." message): ErrorCode, Status and
+                // BuyUrl come from the API's { error, message, buyUrl? } answer.
+                throw ApiFailure.From((int)request.responseCode, request.downloadHandler?.text, request.error);
             }
         }
 

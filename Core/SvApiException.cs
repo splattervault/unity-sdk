@@ -76,7 +76,8 @@ namespace SplatterVault.Core
         public const string SignInPausedCode = "sign_in_paused";
 
         public SvApiException(int status, string errorCode, string message, JToken details = null,
-            TimeSpan? retryAfter = null, string errorName = null, JToken errors = null, Exception inner = null)
+            TimeSpan? retryAfter = null, string errorName = null, JToken errors = null, Exception inner = null,
+            string buyUrl = null)
             : base(string.IsNullOrEmpty(message) ? DefaultMessage(status, errorCode) : message, inner)
         {
             Status = status;
@@ -85,6 +86,7 @@ namespace SplatterVault.Core
             RetryAfter = retryAfter;
             ErrorName = errorName;
             Errors = errors;
+            BuyUrl = buyUrl;
         }
 
         /// <summary>HTTP status; 0 when no answer arrived or the SDK refused the call itself.</summary>
@@ -95,6 +97,12 @@ namespace SplatterVault.Core
 
         /// <summary><c>details</c> of the refusal (for example the current versions of a <c>version_conflict</c>), or null.</summary>
         public JToken Details { get; }
+
+        /// <summary>
+        /// A refusal about credits (<c>insufficient_credits</c>) names a SplatterVault page where the player buys
+        /// credits and is sent back to the game's registered address: this is that address, else null.
+        /// </summary>
+        public string BuyUrl { get; }
 
         /// <summary>The framework answer's <c>name</c> (such as <c>NOT_FOUND</c>), or null.</summary>
         public string ErrorName { get; }
@@ -202,7 +210,8 @@ namespace SplatterVault.Core
             if (code == null && response.Status >= 300 && response.Status < 400)
                 message = "The API answered with a redirect (HTTP " + response.Status.ToString(CultureInfo.InvariantCulture) +
                           "). The SDK never follows redirects (a player token or secret must not travel to another address): check BaseUrl.";
-            return new SvApiException(response.Status, code, message, details, retryAfter, name, errors) { Answer = body };
+            string buyUrl = body != null && body["buyUrl"] is JValue b && b.Type == JTokenType.String ? (string)b : null;
+            return new SvApiException(response.Status, code, message, details, retryAfter, name, errors, buyUrl: buyUrl) { Answer = body };
         }
 
         /// <summary>The SDK's exception for a transport failure (no answer).</summary>
