@@ -302,8 +302,11 @@ using System;
 using System.Security.Cryptography;
 using SplatterVault;
 
-// state: 16 to 512 random characters, new for each link. Keep it with the player's browser session on your site
-// (a cookie or server-side session): it is how you know the player who comes back is the one you sent.
+// playerId: take it from YOUR OWN authenticated session (who is signed in to your site), never from the request's
+// query, body or headers. Otherwise anyone could connect their account to another player.
+string playerId = session.PlayerId;
+// state: 16 to 512 random characters, new for each link. Keep it (with playerId) tied to this player's own browser
+// session on your site (a cookie or server-side session): it is how you know the player who comes back is the one you sent.
 string state;
 using (var rng = RandomNumberGenerator.Create())
 {
@@ -312,23 +315,33 @@ using (var rng = RandomNumberGenerator.Create())
     state = Convert.ToBase64String(bytes);
 }
 PlayerConnectStart link = await client.StartPlayerConnectAsync(
-    gameId: 7, playerId: player.Id, playerDisplayName: player.Name,
+    gameId: 7, playerId: playerId, playerDisplayName: session.DisplayName,
     redirectUri: "https://play.example.com/splattervault/return", // one of the game's registered player-servers addresses
     state: state, suggestedMonthlyLimit: 500);
 // Send the player's browser to link.authorizeUrl: it works once, for link.expiresIn seconds (10 minutes).
 #endif
 ```
 
-The player approves on SplatterVault and comes back to your `redirectUri` with `?code=...&state=...`. First check that `state` is the one you saved for **that player's browser session** and refuse it otherwise. Make `state` single-use: delete it once the exchange is done or refused. Then trade the code straight away: a code works **once, within 60 seconds**, for your organization only.
+The player approves on SplatterVault and comes back to your `redirectUri` with `?code=...&state=...`. **Check that `state` is the one tied to this player's browser session**: refuse the request when the stored state or the returned `state` is missing, or when they differ. Delete the stored state as soon as you read it, whether the exchange then succeeds or is refused. Then trade the code straight away: a code works **once, within 60 seconds**, for your organization only, and check that the returned `playerId` is the player you started the link for.
 
 ```csharp
 #if UNITY_SERVER || UNITY_EDITOR
+// On your return route. `pending` holds the state and playerId you stored when you started the link.
+string storedState = pending?.State;
+string playerIdStarted = pending?.PlayerId;
+pending = null; // single use: delete it whether the exchange succeeds or is refused (also remove it from your cookie or session store)
+string returnedState = returnedStateFromQuery ?? "";
+// CryptographicOperations.FixedTimeEquals is not in every Unity profile (2019.4 uses .NET Standard 2.0), so: a length
+// check, then an ordinal compare. Both strings are random per-link values, not secrets reused elsewhere.
+if (string.IsNullOrEmpty(storedState) || string.IsNullOrEmpty(returnedState) ||
+    storedState.Length != returnedState.Length || !string.Equals(storedState, returnedState, StringComparison.Ordinal))
+    return Refuse(400);
+
 PlayerConnection connection = await client.ExchangePlayerConnectAsync(code, "https://play.example.com/splattervault/return");
 // connection.connected is true now, with spending on and the limit the player chose (connection.spending).
+if (connection.playerId != playerIdStarted) return Refuse(400); // not the player this link was for
 #endif
 ```
-
-After the exchange, check that `connection.playerId` is the player who started the connect, and treat anything else as a failure.
 
 **2. Check, start, list, stop.**
 
