@@ -8,7 +8,7 @@
 2. Go to Window → Package Manager
 3. Click the `+` button
 4. Select "Add package from git URL"
-5. Enter: `https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.8`
+5. Enter: `https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.9`
 
 The Package Manager also installs the SDK's one dependency, Newtonsoft Json (`com.unity.nuget.newtonsoft-json`).
 
@@ -74,18 +74,20 @@ public class TestSDK : MonoBehaviour
 
 ## Securing Your API Key
 
-**Your API key belongs on servers only:** dedicated server builds, your own backend, or the Unity Editor while you develop. Never put it in a game client build, in any form: a `[SerializeField]` field, a scene, a prefab, a ScriptableObject or a string in code. Players can pull anything out of a client build, and with your key anyone can start and stop your servers and spend your (or your organization's) credits. Game clients sign players in instead, with `SvPlayers` (SDK 4.0), which never takes a key.
+**Your API key belongs on an always-on server, your own backend or editor tools (the Unity Editor, a build step on your machine).** Never put it on a match room (a server started for a match: game variables that hold secrets can be read in several places there) and never in a game client build, in any form: a `[SerializeField]` field, a scene, a prefab, a ScriptableObject or a string in code. Players can pull anything out of a client build, and with your key anyone can start and stop your servers and spend your (or your organization's) credits. Use one key per purpose, each with only the permissions, games, addresses and expiry that job needs. Game clients sign players in instead, with `SvPlayers` (SDK 4.0), which never takes a key.
 
 Read the key from an environment variable on the machine that runs your server-side code, and keep that code out of client builds:
 
 ```csharp
 #if UNITY_SERVER || UNITY_EDITOR
-string apiKey = Environment.GetEnvironmentVariable("SV_API_KEY");
+string apiKey = Environment.GetEnvironmentVariable("SPLATTERVAULT_API_KEY");
 var client = await SplatterVaultClient.CreateAsync(apiKey);
 #endif
 ```
 
-- `UNITY_SERVER` is defined in dedicated server builds (Server Build / Dedicated Server build target); `UNITY_EDITOR` in the Editor.
+- `UNITY_SERVER` is defined in Unity server builds (the Dedicated Server build target; on Unity 2020.2 to 2021.1 the "Server Build" checkbox in Build Settings defines it), `UNITY_EDITOR` in the Editor. The define keeps the key out of game clients; it does not make a match room a safe place for it.
+- Do not name the variable `SV_*` when you store it as an always-on server secret (always-on servers refuse `SV_*` names and reserve `SV_API_KEY`).
+- The studio calls (`StudioPlayers`, `StudioData`, `StudioStore` and the player-server methods) compile only under `UNITY_SERVER`, `UNITY_EDITOR` or the define `SPLATTERVAULT_STUDIO`; add that define in Player Settings > Scripting Define Symbols for a backend or tool build that is none of those. `SPLATTERVAULT_STUDIO` is set per build target: set it only on the backend or tool build's own target (or in its build script), never on the target your game client builds from, or the client build compiles the studio calls too.
 - In the Editor, set the variable before starting the Editor (or Unity Hub), then restart it after changes.
 - Never commit the key to version control.
 
@@ -108,7 +110,7 @@ var client = await SplatterVaultClient.CreateAsync(apiKey);
 
 ### "API key is required"
 
-**Solution:** The key was empty. Set `SV_API_KEY` on the machine running the server or the Editor.
+**Solution:** The key was empty. Set `SPLATTERVAULT_API_KEY` on the machine running your backend, always-on server or the Editor.
 
 ### Connection Errors
 

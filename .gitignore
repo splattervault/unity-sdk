@@ -10,3 +10,5 @@
 *.booproj
 .vs/
 TestResults/
+# Local planning and review notes (superpowers workflow), never committed or published.
+/.superpowers/

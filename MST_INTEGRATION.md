@@ -12,7 +12,7 @@ In MST, a game server registers its own room with the master server. With Splatt
 
 ## Where This Code Runs
 
-All of it runs on your **MST master server** (a dedicated server build), or in the Unity Editor while testing. The SplatterVault API key lives there only, read from the `SV_API_KEY` environment variable. Never put the key in a game client build: anyone who pulls it out can start and stop your servers and spend your credits. Players find rooms through MST as usual and never need the key. Game clients will sign players in instead (coming in SDK 4.0).
+All of it runs on your **MST master server** (it belongs on an always-on server or your own backend), or in the Unity Editor while testing. The SplatterVault API key lives there only, read from the `SPLATTERVAULT_API_KEY` environment variable. Never put the key on a match room (the game servers you start) or in a game client build: anyone who pulls it out can start and stop your servers and spend your credits. Use one key for the master with only the permissions it needs. Players find rooms through MST as usual and never need the key. Game clients sign players in with `SvPlayers`.
 
 ## What's Included
 
@@ -28,7 +28,7 @@ A small component for the master server. `SpawnAsync(roomName)` claims a warm se
 ## Quick Start
 
 1. **Declare the launch arguments** your game server reads for the master address (MST's standard names are `-mstMasterIp` and `-mstMasterPort`) in your game's SplatterVault game config. Flags the game does not declare are ignored.
-2. **Set the key** as `SV_API_KEY` on the master server's machine.
+2. **Set the key** as `SPLATTERVAULT_API_KEY` on the master server's machine.
 3. **Start servers from your master's spawn handler:**
 
 ```csharp
@@ -37,7 +37,7 @@ using SplatterVault;
 using SplatterVault.MST;
 
 var client = await SplatterVaultClient.CreateAsync(
-    System.Environment.GetEnvironmentVariable("SV_API_KEY"));
+    System.Environment.GetEnvironmentVariable("SPLATTERVAULT_API_KEY"));
 
 var request = new CreateSessionRequest { gameKey = "your_game_key", friendlyName = roomName };
 request.SetRegion(Region.NYC3);   // or request.SetRegionArea(RegionArea.UsEast): the best available region in that area

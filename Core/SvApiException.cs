@@ -18,6 +18,10 @@ namespace SplatterVault.Core
     /// <see cref="StorageUnreadableCode"/>; <c>token_expired</c> with status 0 is the SDK repeating the API's earlier
     /// answer for a token it already refused (nothing was sent). <see cref="InvalidResponseCode"/> keeps the HTTP
     /// status of an answer the SDK could not read.</para>
+    /// <para>The server client (<c>SplatterVaultClient</c>) also says which request failed: <see cref="OperationId"/>,
+    /// <see cref="Method"/>, <see cref="Path"/>, <see cref="RequestId"/> and <see cref="Attempts"/>. It answers a redirect
+    /// with <see cref="RedirectNotFollowedCode"/>, and a cancelled call with an <see cref="OperationCanceledException"/>
+    /// whose <see cref="Exception.InnerException"/> is an <see cref="SvApiException"/> with <see cref="AbortedCode"/>.</para>
     /// </summary>
     public class SvApiException : Exception
     {
@@ -29,6 +33,18 @@ namespace SplatterVault.Core
         public const string NotSignedInCode = "not_signed_in";
         /// <summary>The answer was not the JSON the SDK expected.</summary>
         public const string InvalidResponseCode = "invalid_response";
+        /// <summary>
+        /// The API answered a redirect (3xx, with that status). The SDK never follows one, so the API key never travels to
+        /// another address; <see cref="Details"/> holds <c>location</c>, where it pointed. Check the base URL (it must be the
+        /// https URL the API is served at). Never sent again by the SDK.
+        /// </summary>
+        public const string RedirectNotFollowedCode = "redirect_not_followed";
+        /// <summary>
+        /// The caller cancelled the call (status 0). The server client throws an <see cref="OperationCanceledException"/>
+        /// whose <see cref="Exception.InnerException"/> carries this code, the attempts made and, when a write was out at the
+        /// time, <see cref="IsOutcomeUnknown"/>.
+        /// </summary>
+        public const string AbortedCode = "aborted";
         /// <summary>
         /// The device's secure storage could not be read (a locked keychain, a value sealed on another device or with
         /// another key, a damaged file). Nothing was changed: in particular no new guest was made over the old one.
@@ -113,8 +129,34 @@ namespace SplatterVault.Core
         /// <summary>The answer's <c>Retry-After</c>: do not send this request again sooner.</summary>
         public TimeSpan? RetryAfter { get; }
 
-        /// <summary>The refusal's JSON body as answered (never a token or proof: refusals carry none), or null.</summary>
-        internal JObject Answer { get; private set; }
+        /// <summary>
+        /// The refusal's JSON body as answered (never a token or proof: refusals carry none), or null. Set by
+        /// <see cref="FromResponse"/>, and kept by the server client when it rebuilds an error from one.
+        /// </summary>
+        internal JObject Answer { get; set; }
+
+        /// <summary>
+        /// The API operation that failed, such as <c>store.studio.grant</c> (server client), else null.
+        /// </summary>
+        public string OperationId { get; internal set; }
+
+        /// <summary>The HTTP method of the failed request (server client), else null.</summary>
+        public string Method { get; internal set; }
+
+        /// <summary>The request path below the base URL, without the query (server client), else null.</summary>
+        public string Path { get; internal set; }
+
+        /// <summary>
+        /// The answer's <c>x-request-id</c> (quote it when you contact SplatterVault support), set by the server client;
+        /// null when the answer had none, no answer arrived, or the error came from the player client.
+        /// </summary>
+        public string RequestId { get; internal set; }
+
+        /// <summary>
+        /// How many times the server client sent the request, retries included (0 when it never left, and for errors of
+        /// the player client).
+        /// </summary>
+        public int Attempts { get; internal set; }
 
         /// <summary>No answer arrived (network failure or timeout).</summary>
         public bool IsNetworkError => Status == 0 && (ErrorCode == NetworkErrorCode || ErrorCode == TimeoutCode);

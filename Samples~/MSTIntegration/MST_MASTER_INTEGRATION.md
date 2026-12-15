@@ -4,9 +4,9 @@
 
 ## Where this code runs
 
-On your **MST master server only** (a dedicated server build, or the Unity Editor while testing). The file is wrapped in `#if UNITY_SERVER || UNITY_EDITOR`, so it is left out of game client builds.
+On your **MST master server only** (an always-on server or your own backend, or the Unity Editor while testing). The file is wrapped in `#if UNITY_SERVER || UNITY_EDITOR`, so it is left out of game client builds.
 
-The SplatterVault API key is read from the `SV_API_KEY` environment variable of the machine that runs the master. Never put the key in a game client build, a serialized field, a scene or a prefab: anyone who pulls it out can start and stop your servers and spend your credits. Game clients will use player sign-in instead (coming in SDK 4.0).
+The SplatterVault API key is read from the `SPLATTERVAULT_API_KEY` environment variable of the machine that runs the master. Never put the key on a match room (the game servers you start), in a game client build, a serialized field, a scene or a prefab: anyone who pulls it out can start and stop your servers and spend your credits. Game clients use player sign-in (`SvPlayers`) instead.
 
 ## How it works
 
@@ -28,7 +28,7 @@ The spawner uses no MST types, so it compiles whether or not MST is installed. Y
 2. Set **Game Key** (from your SplatterVault dashboard), **Region** (or **Region Area**, see Regions), and **Master Public Address** / **Master Port**.
 3. Make sure your game's SplatterVault game config declares the launch arguments named in **Master Ip Flag** and **Master Port Flag**. Flags the game does not declare are ignored.
 4. Optional: set **Pool Id** to claim warm servers from a server pool. If the pool has no free server, the spawner starts a new one.
-5. Set `SV_API_KEY` on the master's machine. With an organization key (`sv_org_...`), pool claims need the `org:manage_pools` permission.
+5. Set `SPLATTERVAULT_API_KEY` on the master's machine. With an organization key (`sv_org_...`), pool claims need the `org:manage_pools` permission.
 
 ## Regions
 

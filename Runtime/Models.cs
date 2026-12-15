@@ -260,6 +260,63 @@ namespace SplatterVault
         [JsonProperty("idleTimeoutMinutes", NullValueHandling = NullValueHandling.Ignore)]
         public int? idleTimeoutMinutes;
 
+        /// <summary>The server's name (POST /credits/sessions "serverName"). Null: left out.</summary>
+        public string serverName;
+
+        /// <summary>The game mode the room is launched with (the game's launch arguments read it). Null: left out.</summary>
+        public string mode;
+
+        /// <summary>A volume to attach (never together with a region fallback). Null: left out.</summary>
+        public int? volumeId;
+
+        /// <summary>
+        /// Config file values, <c>{ templateId: { fieldKey: value } }</c>, checked against the game's config file templates
+        /// (each value one line). Null: left out.
+        /// </summary>
+        public Dictionary<string, Dictionary<string, string>> configFileOverrides;
+
+        /// <summary>A launch preset of the game to start from. Null: left out.</summary>
+        public int? presetId;
+
+        /// <summary>A reserved IP to give the server. Null: left out.</summary>
+        public int? reservedIpId;
+
+        /// <summary>List the session as live (spectators can find it). Null: left out.</summary>
+        public bool? isLive;
+
+        /// <summary>Show how to join to anyone who can see the session while it is live. Null: left out.</summary>
+        public bool? shareConnectionInfo;
+
+        /// <summary>The server size for this game's matches, such as "medium", when the game offers sizes. Null: left out.</summary>
+        public string matchSize;
+
+        /// <summary>Used by Json.NET: an empty string (Unity's serializer turns null into "") is not sent.</summary>
+        public bool ShouldSerializeserverName() { return !string.IsNullOrEmpty(serverName); }
+
+        /// <summary>Used by Json.NET: an empty string (Unity's serializer turns null into "") is not sent.</summary>
+        public bool ShouldSerializemode() { return !string.IsNullOrEmpty(mode); }
+
+        /// <summary>Used by Json.NET: an empty string (Unity's serializer turns null into "") is not sent.</summary>
+        public bool ShouldSerializematchSize() { return !string.IsNullOrEmpty(matchSize); }
+
+        /// <summary>
+        /// A copy of this request (the lists and dictionaries are copied one level deep; launch argument values are shared).
+        /// The client sends a copy with the organization id added, so the caller's request is never changed.
+        /// </summary>
+        internal CreateSessionRequest Copy()
+        {
+            var copy = (CreateSessionRequest)MemberwiseClone();
+            if (playerIps != null) copy.playerIps = new List<string>(playerIps);
+            if (customVariables != null) copy.customVariables = new Dictionary<string, object>(customVariables);
+            if (configFileOverrides != null)
+            {
+                copy.configFileOverrides = new Dictionary<string, Dictionary<string, string>>();
+                foreach (var entry in configFileOverrides)
+                    copy.configFileOverrides[entry.Key] = entry.Value == null ? null : new Dictionary<string, string>(entry.Value);
+            }
+            return copy;
+        }
+
         /// <summary>
         /// Set the region using strongly-typed enum
         /// </summary>
@@ -593,9 +650,10 @@ namespace SplatterVault
         /// <c>wss://203.0.113.10:8100</c>), or null. Present only when the game has Browser players (secure
         /// WebSockets) on and the server holds a valid certificate; null on an older API, while the server is still
         /// getting its certificate, and for every other game. A Unity WebGL client can only open <c>wss://</c>
-        /// connections from an https page: hand it this address from your backend (never the API key).
+        /// connections from an https page: hand it this address from your backend (never the API key). The same as
+        /// <see cref="SessionConnectionInfo.GetBrowserUrl"/> on <see cref="connection"/>.
         /// </summary>
-        public string GetBrowserUrl() => connection != null && !string.IsNullOrEmpty(connection.url) ? connection.url : null;
+        public string GetBrowserUrl() => connection != null ? connection.GetBrowserUrl() : null;
 
         /// <summary>
         /// The port players join on (<see cref="GetJoinPort"/>), or 8100 while it is not known. Kept so existing code
@@ -613,6 +671,13 @@ namespace SplatterVault
                 return parsed;
             return null;
         }
+
+        /// <summary>
+        /// The API's message from a schedule cancel (such as "Schedule cancelled"), set only on the session the
+        /// CancelCreditSessionScheduleAsync and CancelSubscriptionSessionScheduleAsync calls return; null otherwise and never sent.
+        /// </summary>
+        [NonSerialized, JsonIgnore]
+        public string cancelScheduleMessage;
     }
 
     /// <summary>
@@ -721,8 +786,20 @@ namespace SplatterVault
         public string createdAt;
         public string updatedAt;
 
+        /// <summary>
+        /// Credits that can be spent now, as the API works it out (GET /credits). Null on an answer without it.
+        /// <see cref="GetAvailableBalance"/> reads this first.
+        /// </summary>
+        public float? availableBalance;
+
+        /// <summary>When the grace period of frozen subscription credits ends (ISO 8601), else null.</summary>
+        public string graceExpiresAt;
+
+        /// <summary>Credits that can be spent now: the API's <see cref="availableBalance"/> when it sent one, else worked out here.</summary>
         public float GetAvailableBalance()
         {
+            if (availableBalance.HasValue)
+                return availableBalance.Value;
             if (subscriptionCreditsFrozen)
                 return adHocBalance;
             return subscriptionBalance + adHocBalance;
@@ -802,6 +879,12 @@ namespace SplatterVault
     {
         public Subscription current;
         public List<Subscription> all;
+
+        /// <summary>The Stripe subscription history, as sent; only with GetSubscriptionAsync(includeStripeHistory: true), else null.</summary>
+        public JArray history;
+
+        /// <summary>The Stripe invoices, as sent; only with GetSubscriptionAsync(includeStripeHistory: true), else null.</summary>
+        public JArray invoices;
     }
 
     [Serializable]
@@ -932,6 +1015,41 @@ namespace SplatterVault
         /// <summary>Auto-stop time (ISO 8601). Use <see cref="SetScheduledEndTime"/>.</summary>
         public string scheduledEndTime;
 
+        /// <summary>A launch preset of the game to start from (404 / 403 / 400 when unknown, not yours or of another game). Null: left out.</summary>
+        public int? presetId;
+
+        /// <summary>Config file values, <c>{ templateId: { fieldKey: value } }</c>, each value one line. Null: left out.</summary>
+        public Dictionary<string, Dictionary<string, string>> configFileOverrides;
+
+        /// <summary>List the session as live (spectators can find it). Null: left out.</summary>
+        public bool? isLive;
+
+        /// <summary>Show how to join to anyone who can see the session while it is live. Null: left out.</summary>
+        public bool? shareConnectionInfo;
+
+        /// <summary>A stream link shown with a live session. Null: left out.</summary>
+        public string streamUrl;
+
+        /// <summary>Used by Json.NET: an empty string (Unity's serializer turns null into "") is not sent.</summary>
+        public bool ShouldSerializestreamUrl() { return !string.IsNullOrEmpty(streamUrl); }
+
+        /// <summary>Used by Json.NET: sent only when it holds at least one id.</summary>
+        public bool ShouldSerializeshareTargets()
+        {
+            return shareTargets != null && ((shareTargets.groupIds != null && shareTargets.groupIds.Count > 0)
+                || (shareTargets.teamIds != null && shareTargets.teamIds.Count > 0)
+                || (shareTargets.userIds != null && shareTargets.userIds.Count > 0));
+        }
+
+        /// <summary>Share the session (read only) once it starts. Best effort; ignored for an organization API key. Null: left out.</summary>
+        public PoolClaimShareTargets shareTargets;
+
+        /// <summary>For a person claiming from an organization's pool: the organization the preset check runs in (ignored for an organization key). Null: left out.</summary>
+        public int? organizationId;
+
+        /// <summary>How long (seconds) the server stays reserved while the claim runs (API default 3600); it never limits a match. Null: left out.</summary>
+        public int? ttlSeconds;
+
         /// <summary>Set the auto-stop time from a DateTime.</summary>
         public void SetScheduledEndTime(DateTime dateTime)
         {
@@ -971,6 +1089,36 @@ namespace SplatterVault
         }
     }
 
+    /// <summary>Who a claimed session is shared with (read only): share groups, teams and users.</summary>
+    [Serializable]
+    public class PoolClaimShareTargets
+    {
+        /// <summary>Share group ids.</summary>
+        public List<int> groupIds;
+        /// <summary>Team ids.</summary>
+        public List<int> teamIds;
+        /// <summary>User ids.</summary>
+        public List<int> userIds;
+    }
+
+    /// <summary>Filters of <see cref="SplatterVaultClient.ListCreditSessionsAsync"/> and <see cref="SplatterVaultClient.ListSubscriptionSessionsAsync"/> (GET /credits/sessions, /subscriptions/sessions).</summary>
+    public class ListSessionsQuery
+    {
+        /// <summary>An organization's sessions; 0 is personal sessions only. Null: not sent.</summary>
+        public int? organizationId;
+        /// <summary>Comma-separated statuses, such as "Active,Pending". Null: not sent.</summary>
+        public string status;
+    }
+
+    /// <summary>Filters of <see cref="SplatterVaultClient.ListMySessionsAsync"/> (GET /game-sessions/my-sessions).</summary>
+    public class ListMySessionsQuery
+    {
+        /// <summary>Only this game type. Null: not sent.</summary>
+        public string gameType;
+        /// <summary>Only this status, such as "Active". Null: not sent.</summary>
+        public string status;
+    }
+
     /// <summary>
     /// Answer from POST /server-pools/{id}/claim: the new session bound to a warm pool server, and how
     /// players connect to it.
@@ -983,6 +1131,9 @@ namespace SplatterVault
         /// StopCreditSessionAsync; stopping it returns the server to its pool.
         /// </summary>
         public int sessionId;
+
+        /// <summary>The warm server instance that was claimed.</summary>
+        public int serverInstanceId;
 
         /// <summary>
         /// How players connect. Null when the server has no address yet. For a game that joins on the room port,
@@ -1066,6 +1217,15 @@ namespace SplatterVault
 
         /// <summary><see cref="tlsExpiresAt"/> as a UTC DateTime, or null.</summary>
         public DateTime? GetTlsExpiresAt() => GameSession.ParseUtcTimestamp(tlsExpiresAt);
+
+        /// <summary>
+        /// The <c>wss://</c> address browsers connect to (<see cref="url"/>, for example <c>wss://203.0.113.10:8100</c>), or null
+        /// while the connection has none: the Node SDK's <c>connectionUrl(connection)</c>. Only the address the API sent: it
+        /// is never built from <see cref="host"/> and <see cref="primaryPort"/>, because the certificate is for the address
+        /// SplatterVault gives and a URL it did not give would fail the browser's certificate check. To wait for it, use
+        /// <see cref="SplatterVaultClient.WaitUntilReadyAsync"/> with <see cref="WaitUntilReadyOptions.RequireSecureUrl"/>.
+        /// </summary>
+        public string GetBrowserUrl() => string.IsNullOrEmpty(url) ? null : url;
     }
 
     /// <summary>
@@ -1170,6 +1330,190 @@ namespace SplatterVault
         /// can be placed). A session or pool server of this area always runs in one of them.
         /// </summary>
         public List<string> regions;
+    }
+
+    /// <summary>
+    /// Answer from POST /regions/nearest (<see cref="SplatterVaultClient.GetNearestRegionsAsync"/>): the regions ranked for
+    /// a group of players, best first, by the rule of a session's region "AUTO".
+    /// </summary>
+    [Serializable]
+    public class NearestRegionsAnswer
+    {
+        /// <summary>
+        /// Every region region "AUTO" may pick, best first: the smallest mean distance to the players placed, ties broken
+        /// by the smaller distance to the farthest one. Only the order is given (no distances). Never null from the client.
+        /// </summary>
+        public List<NearestRegion> regions;
+
+        /// <summary>
+        /// "players" (ranked for the players placed), "requester" (none placed: ranked for your server's own address) or
+        /// "none" (neither placed: the regions' list order).
+        /// </summary>
+        public string basis;
+
+        /// <summary>How many of the addresses sent were placed.</summary>
+        public int playersLocated;
+    }
+
+    /// <summary>One region of <see cref="NearestRegionsAnswer.regions"/>.</summary>
+    [Serializable]
+    public class NearestRegion
+    {
+        /// <summary>The region code to send as a session's region, such as "NYC3".</summary>
+        public string slug;
+
+        /// <summary>The region's name to show, such as "New York 3".</summary>
+        public string name;
+
+        /// <summary>The region's area id (see <see cref="SplatterVaultClient.GetRegionAreasAsync"/>), such as "us-east"; null for a region in none.</summary>
+        public string area;
+    }
+
+    /// <summary>
+    /// Which game <see cref="SplatterVaultClient.GetReadyTimesAsync"/> answers for (<see cref="gameKey"/> or
+    /// <see cref="gameTypeConfigId"/>), and how. Null fields are not sent.
+    /// </summary>
+    public class ReadyTimesGame
+    {
+        /// <summary>The game's id (one of this or <see cref="gameKey"/>): a positive number.</summary>
+        public int? gameTypeConfigId;
+
+        /// <summary>The game's key (one of this or <see cref="gameTypeConfigId"/>): not empty.</summary>
+        public string gameKey;
+
+        /// <summary>The scope the session would be created in (an organization key reads its own): a positive number.</summary>
+        public int? organizationId;
+
+        /// <summary>The server size: a positive number; null for the game's default size.</summary>
+        public int? serverSizeId;
+
+        /// <summary>False skips the "server waiting now" check, for a session that starts later. Null: not sent (checked).</summary>
+        public bool? live;
+    }
+
+    /// <summary>
+    /// Answer from GET /regions/ready-times (<see cref="SplatterVaultClient.GetReadyTimesAsync"/>): the typical time from
+    /// starting a session to the game being ready, per region, for one game.
+    /// </summary>
+    [Serializable]
+    public class ReadyTimesAnswer
+    {
+        /// <summary>The window the medians cover, in days (14).</summary>
+        public double windowDays;
+
+        /// <summary>The fewest sessions a region needs before its medians are reported (5).</summary>
+        public double minSessions;
+
+        /// <summary>When the history figures were computed (ISO 8601), or null when none could be yet.</summary>
+        public string computedAt;
+
+        /// <summary>One entry per region. Never null from the client.</summary>
+        public List<RegionReadyTime> regions;
+    }
+
+    /// <summary>
+    /// One region of <see cref="ReadyTimesAnswer.regions"/>: medians (null without enough data), whether a server is
+    /// waiting now, and for a region still without enough data that is not DigitalOcean's (the Latin America cities) an
+    /// estimate. Show <c>medianSeconds ?? estimatedSeconds</c>, and say "about" for an estimate.
+    /// </summary>
+    [Serializable]
+    public class RegionReadyTime
+    {
+        /// <summary>The region code, such as "NYC3".</summary>
+        public string region;
+
+        /// <summary>The region's area id, such as "us-east", or null for a region in none.</summary>
+        public string area;
+
+        /// <summary>At least <see cref="ReadyTimesAnswer.minSessions"/> of the game's sessions became ready here in the window.</summary>
+        public bool enoughData;
+
+        /// <summary>Median seconds from start to ready, unrounded; null without enough data.</summary>
+        public double? medianSeconds;
+
+        /// <summary>Median of the sessions served from a warm server; null without enough data.</summary>
+        public double? warmMedianSeconds;
+
+        /// <summary>Median of the cold-started sessions; null without enough data.</summary>
+        public double? coldMedianSeconds;
+
+        /// <summary>A server your next session here would start on is running and free right now.</summary>
+        public bool serverWaitingNow;
+
+        /// <summary>Only on a region without enough data that is not DigitalOcean's: a typical seconds to ready (an estimate, not a measurement).</summary>
+        public double? estimatedSeconds;
+
+        /// <summary>True exactly when <see cref="estimatedSeconds"/> is there; null otherwise.</summary>
+        public bool? estimated;
+    }
+
+    /// <summary>
+    /// A server pool (GET /server-pools, <see cref="SplatterVaultClient.ListServerPoolsAsync"/>): warm servers of one game
+    /// in one region or one area, claimed with <see cref="SplatterVaultClient.ClaimPoolServerAsync"/>. The API may send
+    /// other fields too.
+    /// </summary>
+    [Serializable]
+    public class ServerPool
+    {
+        public int id;
+        public string name;
+        public string description;
+
+        /// <summary>Who created the pool.</summary>
+        public int? ownerUserId;
+
+        /// <summary>The organization that owns (and pays for) the pool; null for a personal pool.</summary>
+        public int? ownerOrganizationId;
+
+        /// <summary>The pool's game.</summary>
+        public int gameTypeConfigId;
+
+        /// <summary>
+        /// The region code its servers run in (one started while that region had no capacity runs in a nearby region), or
+        /// an area id such as "us-east": each warm server then runs in the best available region of that area. A claimed
+        /// session's region always says where its server runs.
+        /// </summary>
+        public string region;
+
+        /// <summary>Its servers' size; null: the game's default size.</summary>
+        public int? serverSizeId;
+
+        /// <summary>"draft", "active", "paused", "budget_exhausted" or "archived". Only an active pool can be claimed from.</summary>
+        public string status;
+
+        /// <summary>"live" (real servers) or "dry_run" (simulated: no server to claim).</summary>
+        public string provisioningMode;
+
+        /// <summary>"fixed" (<see cref="fixedCount"/> warm servers) or "autoscale" (between <see cref="minInstances"/> and <see cref="maxInstances"/>).</summary>
+        public string sizingMode;
+
+        public int? fixedCount;
+        public int? minInstances;
+        public int? maxInstances;
+
+        /// <summary>
+        /// A session create for this game and size takes a warm server from this pool when one is free (a region pool for a
+        /// create naming its region or that region's area, or AUTO picking it; an area pool for its area or one of its regions).
+        /// </summary>
+        public bool autoClaim;
+
+        /// <summary>Other accounts may claim this pool's warm servers (the claimer pays while claimed).</summary>
+        public bool shared;
+
+        /// <summary>Warm servers keep the game running, ready for an instant claim.</summary>
+        public bool warmStart;
+
+        /// <summary>The build its servers run, when pinned.</summary>
+        public int? buildId;
+
+        /// <summary>Credits per minute the pool's running servers cost right now.</summary>
+        public double? liveBurnPerMinute;
+
+        /// <summary>ISO 8601.</summary>
+        public string createdAt;
+
+        /// <summary>ISO 8601.</summary>
+        public string updatedAt;
     }
 
     /// <summary>
@@ -1410,7 +1754,7 @@ namespace SplatterVault
             {
                 try
                 {
-                    ApiError error = JsonConvert.DeserializeObject<ApiError>(body);
+                    ApiError error = SplatterVaultClient.LegacyRead<ApiError>(body);
                     if (error != null && !string.IsNullOrEmpty(error.message))
                         errorMessage = string.IsNullOrEmpty(error.name) ? error.message : error.name + ": " + error.message;
                 }
@@ -1423,6 +1767,57 @@ namespace SplatterVault
             SvApiException parsed = SvApiException.FromResponse(answer, DateTimeOffset.UtcNow);
             return new SvApiException(status, parsed.ErrorCode, "API Error: " + errorMessage, parsed.Details,
                 parsed.RetryAfter, parsed.ErrorName, parsed.Errors, buyUrl: parsed.BuyUrl);
+        }
+
+        /// <summary>
+        /// The exception the client throws for an error of its sender (<see cref="SvServerHttp"/>): everything the sender read
+        /// (status, code, details, Retry-After, buyUrl, operation, path, request id, attempts, outcome unknown), with the
+        /// message <see cref="From"/> built for the same answer: "API Error: " and the answer's <c>message</c>, its
+        /// <c>name</c> first when it has one, or the whole answer when it does not read as <see cref="ApiError"/>; a redirect
+        /// keeps the client's old sentence. An answer with no message, and a request with no answer, say what the sender says
+        /// (the transport's own words after it).
+        /// </summary>
+        internal static SvApiException FromSender(SvApiException error)
+        {
+            string errorMessage = error.Message;
+            JObject body = error.Answer;
+            if (error.Is(SvApiException.RedirectNotFollowedCode))
+            {
+                // The sentence the client always threw for a redirect.
+                errorMessage = "the API answered with a redirect (HTTP " + error.Status.ToString(CultureInfo.InvariantCulture) +
+                               "). The client never follows redirects (the API key must not travel to another address): check baseUrl.";
+            }
+            else if (body != null && error.ErrorCode != SvApiException.OutcomeUnknownCode)
+            {
+                try
+                {
+                    ApiError parsed = body.ToObject<ApiError>(SplatterVaultClient.LegacySerializer());
+                    if (parsed != null && !string.IsNullOrEmpty(parsed.message))
+                        errorMessage = string.IsNullOrEmpty(parsed.name) ? parsed.message : parsed.name + ": " + parsed.message;
+                }
+                catch
+                {
+                    errorMessage = body.ToString(Formatting.None);
+                }
+            }
+            else if (error.Status == 0 && error.InnerException is SvTransportException failure && !string.IsNullOrEmpty(failure.Message))
+            {
+                errorMessage = error.Message + " " + failure.Message;
+            }
+
+            return new SvApiException(error.Status, error.ErrorCode, "API Error: " + errorMessage, error.Details,
+                error.RetryAfter, error.ErrorName, error.Errors, error.InnerException, error.BuyUrl)
+            {
+                Answer = error.Answer,
+                OperationId = error.OperationId,
+                Method = error.Method,
+                Path = error.Path,
+                RequestId = error.RequestId,
+                Attempts = error.Attempts,
+                IsOutcomeUnknown = error.IsOutcomeUnknown,
+                IsPending = error.IsPending,
+                IdempotencyKey = error.IdempotencyKey
+            };
         }
     }
 
@@ -1455,7 +1850,7 @@ namespace SplatterVault
 
     /// <summary>
     /// A player's connection to your game: the answer of the code exchange and of
-    /// <see cref="SplatterVaultClient.GetPlayerConnectionAsync"/>. The player's balance is never told.
+    /// <c>SplatterVaultClient.GetPlayerConnectionAsync</c>. The player's balance is never told.
     /// </summary>
     [Serializable]
     public class PlayerConnection
@@ -1498,11 +1893,11 @@ namespace SplatterVault
 
         public string friendlyName;
 
-        /// <summary>How players join; null while a new server has no address yet (poll <see cref="SplatterVaultClient.ListPlayerServersAsync"/>).</summary>
+        /// <summary>How players join; null while a new server has no address yet (poll <c>SplatterVaultClient.ListPlayerServersAsync</c>).</summary>
         public SessionConnectionInfo connection;
     }
 
-    /// <summary>One server of <see cref="SplatterVaultClient.ListPlayerServersAsync"/>.</summary>
+    /// <summary>One server of <c>SplatterVaultClient.ListPlayerServersAsync</c>.</summary>
     [Serializable]
     public class PlayerServerSummary
     {

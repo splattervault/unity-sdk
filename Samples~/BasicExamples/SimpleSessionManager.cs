@@ -1,8 +1,9 @@
 // SERVER / TOOLS CODE ONLY.
 // This sample starts and stops servers with your SplatterVault API key, so it is compiled only into the
-// Unity Editor and dedicated server builds (UNITY_SERVER). Never ship the key in a game client build:
-// anyone who pulls it out of the build can start and stop your servers and spend your (or your
-// organization's) credits. Game clients will use player sign-in instead (coming in SDK 4.0).
+// Unity Editor and Unity server builds (UNITY_SERVER). Where the key belongs: an always-on server, your own
+// backend, or editor/build tools. Never put it on a match room (game variables that hold secrets can be read
+// there) or in a game client build: anyone who pulls it out can start and stop your servers and spend your
+// (or your organization's) credits. Use one least-privilege key per purpose. Game clients sign players in with SvPlayers.
 #if UNITY_SERVER || UNITY_EDITOR
 using System;
 using System.Collections.Generic;
@@ -11,13 +12,13 @@ using SplatterVault;
 
 /// <summary>
 /// Simple example of managing game sessions with the SplatterVault SDK.
-/// Attach this to a GameObject in a scene that runs in the Editor or in a dedicated server build.
-/// The API key is read from the SV_API_KEY environment variable of the machine running
-/// the Editor or the server; it is never stored in a serialized field, scene or prefab.
+/// Attach this to a GameObject in a scene that runs in the Editor or on your own always-on server or backend.
+/// The API key is read from the SPLATTERVAULT_API_KEY environment variable of the machine running
+/// the Editor, your backend or your always-on server (never a match room); it is never stored in a serialized field, scene or prefab.
 /// </summary>
 public class SimpleSessionManager : MonoBehaviour
 {
-    private const string ApiKeyEnvVar = "SV_API_KEY";
+    private const string ApiKeyEnvVar = "SPLATTERVAULT_API_KEY";
 
     [Header("Configuration")]
     [SerializeField] private Region region = Region.NYC3;

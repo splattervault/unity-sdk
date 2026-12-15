@@ -1,13 +1,15 @@
 // SERVER-SIDE ONLY: for your Master Server Toolkit (MST) master server.
 // This sample starts and stops servers with your SplatterVault API key, so it is compiled only into the
-// Unity Editor and dedicated server builds (UNITY_SERVER). Never ship the key in a game client build:
-// anyone who pulls it out of the build can start and stop your servers and spend your (or your
-// organization's) credits. Game clients will use player sign-in instead (coming in SDK 4.0).
+// Unity Editor and Unity server builds (UNITY_SERVER). Where the key belongs: an always-on server, your own
+// backend, or editor/build tools. Never put it on a match room (game variables that hold secrets can be read
+// there) or in a game client build: anyone who pulls it out can start and stop your servers and spend your
+// (or your organization's) credits. Use one least-privilege key per purpose. Game clients sign players in with SvPlayers.
 #if UNITY_SERVER || UNITY_EDITOR
 using System;
 using System.Threading.Tasks;
 using UnityEngine;
 using SplatterVault;
+using SplatterVault.Core; // SvApiException
 using SplatterVault.MST;
 
 /// <summary>
@@ -21,12 +23,12 @@ using SplatterVault.MST;
 /// The launch-argument flags must be flags your game declares in its SplatterVault game config (flags it
 /// does not declare are ignored). The defaults are MST's standard command-line names.
 ///
-/// The API key is read from the SV_API_KEY environment variable of the machine running the
+/// The API key is read from the SPLATTERVAULT_API_KEY environment variable of the machine running the
 /// master server (or the Editor); it is never stored in a serialized field, scene or prefab.
 /// </summary>
 public class SplatterVaultMSTSpawner : MonoBehaviour
 {
-    private const string ApiKeyEnvVar = "SV_API_KEY";
+    private const string ApiKeyEnvVar = "SPLATTERVAULT_API_KEY";
 
     [Header("SplatterVault")]
     [Tooltip("Game config key from your SplatterVault dashboard")]
@@ -68,9 +70,11 @@ public class SplatterVaultMSTSpawner : MonoBehaviour
                 PoolClaimResponse claimed = await sv.ClaimPoolServerAsync(poolId, claim);
                 sessionId = claimed.sessionId;
             }
-            catch (Exception ex)
+            catch (SvApiException ex) when (ex.Status == 409 || !ex.IsOutcomeUnknown)
             {
-                // Usually 409: no warm server is free right now. Start a new one instead.
+                // The API refused the claim (usually 409: no warm server is free right now), so nothing was claimed: start a
+                // new server instead. A claim whose outcome is unknown (a timeout, no answer, 500/502/504) may have claimed a
+                // server after all, so it is not caught here: starting another one could leave two servers for one room.
                 Debug.LogWarning($"[SplatterVault] Pool {poolId} claim failed ({ex.Message}); starting a new server");
             }
         }

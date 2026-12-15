@@ -246,27 +246,50 @@ namespace SplatterVault.Core.Tests
         // ---- IL2CPP: every JSON model is kept by Runtime/link.xml ---------------------------------------------------
 
         [TestMethod]
-        public void EveryModelOfModelsCs_IsInLinkXml()
+        public void EveryRuntimeModelIsInLinkXml()
         {
             // Newtonsoft.Json fills the models by reflection: a model missing from link.xml loses its setters in an
-            // IL2CPP player build and every answer reads as empty fields.
+            // IL2CPP player build and every answer reads as empty fields. Every [Serializable] class of every Runtime
+            // source file (Models.cs, MSTExtensions.cs, Server/, ...), sealed or not, under its file's namespace.
             string runtime = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile()), "..", "..", "Runtime"));
-            string models = File.ReadAllText(Path.Combine(runtime, "Models.cs"));
-            var linkXml = System.Xml.Linq.XDocument.Load(Path.Combine(runtime, "link.xml"));
-            var kept = new HashSet<string>(linkXml.Descendants("type")
+            var kept = new HashSet<string>(LinkXml(runtime).Descendants("type")
                 .Where(t => (string)t.Attribute("preserve") == "all")
                 .Select(t => (string)t.Attribute("fullname")));
 
-            var serializable = Regex.Matches(models, @"\[Serializable\]\s*public\s+class\s+(\w+)(<[^>]+>)?")
-                .Cast<Match>()
-                .Select(m => "SplatterVault." + m.Groups[1].Value + (m.Groups[2].Success ? "`" + m.Groups[2].Value.Split(',').Length : ""))
-                .ToList();
-            Assert.IsTrue(serializable.Count >= 30, "found " + serializable.Count + " models in Models.cs");
+            var serializable = new List<string>();
+            foreach (var file in Directory.GetFiles(runtime, "*.cs", SearchOption.AllDirectories))
+            {
+                string source = File.ReadAllText(file);
+                var ns = Regex.Match(source, @"^\s*namespace\s+([\w.]+)", RegexOptions.Multiline);
+                var models = Regex.Matches(source, @"\[Serializable\]\s*public\s+(?:sealed\s+|abstract\s+)?(?:partial\s+)?class\s+(\w+)(<[^>]+>)?");
+                if (models.Count == 0) continue;
+                Assert.IsTrue(ns.Success, "no namespace in " + file);
+                serializable.AddRange(models.Cast<Match>().Select(m =>
+                    ns.Groups[1].Value + "." + m.Groups[1].Value + (m.Groups[2].Success ? "`" + m.Groups[2].Value.Split(',').Length : "")));
+            }
+            Assert.IsTrue(serializable.Count >= 50, "found " + serializable.Count + " models under Runtime/");
             CollectionAssert.Contains(serializable, "SplatterVault.RegionAreasResponse");
-            CollectionAssert.Contains(serializable, "SplatterVault.RegionAreaInfo");
+            CollectionAssert.Contains(serializable, "SplatterVault.MST.MSTServerInfo");
+            CollectionAssert.Contains(serializable, "SplatterVault.NearestRegionsAnswer");
+            CollectionAssert.Contains(serializable, "SplatterVault.ServerPool");
+            CollectionAssert.Contains(serializable, "SplatterVault.PlayerSignIn");
+            CollectionAssert.Contains(serializable, "SplatterVault.PlayerImportReport");
             var missing = serializable.Where(t => !kept.Contains(t)).ToList();
             Assert.AreEqual(0, missing.Count, "not kept by Runtime/link.xml: " + string.Join(", ", missing));
         }
+
+        [TestMethod]
+        public void LinkXmlKeepsTheSha512ThePlayerTokenVerifierUses()
+        {
+            // SHA512.Create() reaches its implementation through CryptoConfig: if IL2CPP stripped it, every player token
+            // would be refused (signature). Unity's class library is mscorlib (netstandard is a facade over it).
+            string runtime = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(ThisFile()), "..", "..", "Runtime"));
+            var mscorlib = LinkXml(runtime).Descendants("assembly").Single(a => (string)a.Attribute("fullname") == "mscorlib");
+            var sha = mscorlib.Elements("type").Single(t => (string)t.Attribute("fullname") == "System.Security.Cryptography.SHA512Managed");
+            Assert.AreEqual("all", (string)sha.Attribute("preserve"));
+        }
+
+        private static System.Xml.Linq.XDocument LinkXml(string runtime) => System.Xml.Linq.XDocument.Load(Path.Combine(runtime, "link.xml"));
 
         private static string ThisFile([CallerFilePath] string path = null) => path;
     }

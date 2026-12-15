@@ -9,8 +9,11 @@
   its property setters, which only Newtonsoft.Json calls (by reflection).
 
   SplatterVault.Core (player sign-in, data, store: all models) is kept whole. Of SplatterVault.Runtime only the
-  JSON models of the v3 server client are kept, not the whole assembly: SplatterVaultClient itself stays only in
-  builds whose code uses it (servers and tools), so a game client build does not carry the API-key client.
+  JSON models are kept, not the whole assembly: those of the v3 server client and the studio models (studio data,
+  studio store, studio players: request and answer shapes the studio calls fill by reflection, such as
+  StudioPlayerRef), which exist in every build although the studio calls compile only under UNITY_SERVER,
+  UNITY_EDITOR or SPLATTERVAULT_STUDIO. SplatterVaultClient itself stays only in builds whose code uses it (servers
+  and tools), so a game client build does not carry the API-key client.
   If you also strip Newtonsoft.Json, add <assembly fullname="Newtonsoft.Json" preserve="all" /> to your copy.
 -->
 <linker>
@@ -35,6 +38,9 @@
     <type fullname="SplatterVault.OrgSubscriptionInfo" preserve="all" />
     <type fullname="SplatterVault.CancelScheduleResult" preserve="all" />
     <type fullname="SplatterVault.ClaimPoolServerRequest" preserve="all" />
+    <type fullname="SplatterVault.PoolClaimShareTargets" preserve="all" />
+    <type fullname="SplatterVault.ListSessionsQuery" preserve="all" />
+    <type fullname="SplatterVault.ListMySessionsQuery" preserve="all" />
     <type fullname="SplatterVault.PoolClaimResponse" preserve="all" />
     <type fullname="SplatterVault.SessionConnectionInfo" preserve="all" />
     <type fullname="SplatterVault.SessionConnectionPort" preserve="all" />
@@ -43,6 +49,78 @@
     <type fullname="SplatterVault.RegionAreaInfo" preserve="all" />
     <type fullname="SplatterVault.PlayerAreasResponse" preserve="all" />
     <type fullname="SplatterVault.PlayerAreaInfo" preserve="all" />
+    <type fullname="SplatterVault.NearestRegionsAnswer" preserve="all" />
+    <type fullname="SplatterVault.NearestRegion" preserve="all" />
+    <type fullname="SplatterVault.ReadyTimesAnswer" preserve="all" />
+    <type fullname="SplatterVault.RegionReadyTime" preserve="all" />
+    <type fullname="SplatterVault.ServerPool" preserve="all" />
+    <type fullname="SplatterVault.StudioSignInRequest" preserve="all" />
+    <type fullname="SplatterVault.PlayerSignIn" preserve="all" />
+    <type fullname="SplatterVault.SignedInPlayer" preserve="all" />
+    <type fullname="SplatterVault.PlayerIdentity" preserve="all" />
+    <type fullname="SplatterVault.PlayerImportRequest" preserve="all" />
+    <type fullname="SplatterVault.PlayerImportProviderApps" preserve="all" />
+    <type fullname="SplatterVault.PlayerImportRow" preserve="all" />
+    <type fullname="SplatterVault.PlayerImportIdentity" preserve="all" />
+    <type fullname="SplatterVault.PlayerImportReport" preserve="all" />
+    <type fullname="SplatterVault.ImportCounts" preserve="all" />
+    <type fullname="SplatterVault.StudioStoreSettings" preserve="all" />
+    <type fullname="SplatterVault.StudioStoreCurrency" preserve="all" />
+    <type fullname="SplatterVault.StorePrice" preserve="all" />
+    <type fullname="SplatterVault.StoreBundleLine" preserve="all" />
+    <type fullname="SplatterVault.StudioStoreItem" preserve="all" />
+    <type fullname="SplatterVault.StudioStoreCatalog" preserve="all" />
+    <type fullname="SplatterVault.StoreHoldingsPlayer" preserve="all" />
+    <type fullname="SplatterVault.StoreBalance" preserve="all" />
+    <type fullname="SplatterVault.StoreItemInstance" preserve="all" />
+    <type fullname="SplatterVault.StoreHoldings" preserve="all" />
+    <type fullname="SplatterVault.StoreLedgerChange" preserve="all" />
+    <type fullname="SplatterVault.StoreShortfall" preserve="all" />
+    <type fullname="SplatterVault.StoreTxn" preserve="all" />
+    <type fullname="SplatterVault.StoreTxnResult" preserve="all" />
+    <type fullname="SplatterVault.StoreHistoryEntry" preserve="all" />
+    <type fullname="SplatterVault.StoreHistoryPage" preserve="all" />
+    <type fullname="SplatterVault.StoreGrantLine" preserve="all" />
+    <type fullname="SplatterVault.StoreGrantRequest" preserve="all" />
+    <type fullname="SplatterVault.StoreConsumeLine" preserve="all" />
+    <type fullname="SplatterVault.StoreStudioConsumeRequest" preserve="all" />
+    <type fullname="SplatterVault.StoreStudioPurchaseRequest" preserve="all" />
+    <type fullname="SplatterVault.StoreItemUpdateRequest" preserve="all" />
+    <type fullname="SplatterVault.StoreReversalRequest" preserve="all" />
+    <type fullname="SplatterVault.StudioMetaPurchaseSyncRequest" preserve="all" />
+    <type fullname="SplatterVault.MetaPurchaseSyncAnswer" preserve="all" />
+    <type fullname="SplatterVault.StoreCatalogImportRequest" preserve="all" />
+    <type fullname="SplatterVault.StoreHoldingsRow" preserve="all" />
+    <type fullname="SplatterVault.StoreHoldingsImportRequest" preserve="all" />
+    <type fullname="SplatterVault.StoreImportResult" preserve="all" />
+    <type fullname="SplatterVault.StoreImportReport" preserve="all" />
+    <type fullname="SplatterVault.PlayerImportResult" preserve="all" />
+    <type fullname="SplatterVault.StudioPlayerRef" preserve="all" />
+    <type fullname="SplatterVault.ResolvePlayersAnswer" preserve="all" />
+    <type fullname="SplatterVault.ResolvedPlayer" preserve="all" />
+    <type fullname="SplatterVault.StudioDataEntry" preserve="all" />
+    <type fullname="SplatterVault.StudioPlayerStores" preserve="all" />
+    <type fullname="SplatterVault.StudioPlayerDataAnswer" preserve="all" />
+    <type fullname="SplatterVault.DataOp" preserve="all" />
+    <type fullname="SplatterVault.GameDataOp" preserve="all" />
+    <type fullname="SplatterVault.DataOpResult" preserve="all" />
+    <type fullname="SplatterVault.DataOpResults" preserve="all" />
+    <type fullname="SplatterVault.DataReadQuery" preserve="all" />
+    <type fullname="SplatterVault.PlayersDataRequest" preserve="all" />
+    <type fullname="SplatterVault.PlayersDataAnswer" preserve="all" />
+    <type fullname="SplatterVault.PlayerWrite" preserve="all" />
+    <type fullname="SplatterVault.PlayersWriteRequest" preserve="all" />
+    <type fullname="SplatterVault.PlayerWriteResult" preserve="all" />
+    <type fullname="SplatterVault.PlayersWriteAnswer" preserve="all" />
+    <type fullname="SplatterVault.StudioGameStores" preserve="all" />
+    <type fullname="SplatterVault.StudioGameDataAnswer" preserve="all" />
+    <type fullname="SplatterVault.DataImportRow" preserve="all" />
+    <type fullname="SplatterVault.DataImportRequest" preserve="all" />
+    <type fullname="SplatterVault.DataImportReport" preserve="all" />
+    <type fullname="SplatterVault.DataImportResult" preserve="all" />
+    <type fullname="SplatterVault.ErasedPlayersQuery" preserve="all" />
+    <type fullname="SplatterVault.ErasedPlayer" preserve="all" />
+    <type fullname="SplatterVault.ErasedPlayersPage" preserve="all" />
     <type fullname="SplatterVault.PlayerConnectStart" preserve="all" />
     <type fullname="SplatterVault.PlayerSpending" preserve="all" />
     <type fullname="SplatterVault.PlayerConnection" preserve="all" />
@@ -58,5 +136,11 @@
     <type fullname="SplatterVault.MST.MSTServerInfo" preserve="all" />
     <!-- Called by the engine at start-up (RuntimeInitializeOnLoadMethod): registers the transport and secure storage. -->
     <type fullname="SplatterVault.Players.Unity.SvUnityPlatform" preserve="all" />
+  </assembly>
+  <!-- The player-token verifier's SHA-512 (SHA512.Create() finds it through CryptoConfig, by name). If it were stripped,
+       every player token would be refused ("signature"): it fails closed, but no token would verify. Unity's class
+       library is mscorlib (netstandard is a facade over it). -->
+  <assembly fullname="mscorlib">
+    <type fullname="System.Security.Cryptography.SHA512Managed" preserve="all" />
   </assembly>
 </linker>

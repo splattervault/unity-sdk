@@ -15,7 +15,7 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>SplatterVault.Core.Tests</RootNamespace>
-    <DefineConstants>$(DefineConstants);SV_UNIX_PERMISSIONS_TESTS</DefineConstants>
+    <DefineConstants>$(DefineConstants);SV_UNIX_PERMISSIONS_TESTS;SPLATTERVAULT_STUDIO</DefineConstants>
     <TestSdkVersion Condition="'$(TestSdkVersion)' == ''">17.10.0</TestSdkVersion>
     <MSTestVersion Condition="'$(MSTestVersion)' == ''">3.1.1</MSTestVersion>
     <!-- com.unity.nuget.newtonsoft-json 3.0.2 ships Json.NET 13.0.1 -->
@@ -29,6 +29,18 @@
     <Compile Include="../../Runtime/Models.cs" Link="Runtime/Models.cs" />
     <!-- The always-on helper (plain C#, no UnityEngine): ReportPlayerCount. -->
     <Compile Include="../../Runtime/AlwaysOn.cs" Link="Runtime/AlwaysOn.cs" />
+    <!-- The server client itself (engine-free; its UnityWebRequest default transport is in SplatterVaultClient.Unity.cs, and the
+         tests supply theirs in ClientTestTransport.cs). -->
+    <Compile Include="../../Runtime/SplatterVaultClient.cs" Link="Runtime/SplatterVaultClient.cs" />
+    <!-- The studio server client's engine-free sources (an empty glob matches nothing); Unity-only code lives in *.Unity.cs. -->
+    <Compile Include="../../Runtime/Server/**/*.cs" Exclude="../../Runtime/**/*.Unity.cs" Link="Runtime/Server/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../Runtime/GameServer/**/*.cs" Exclude="../../Runtime/**/*.Unity.cs" Link="Runtime/GameServer/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../Runtime/Tokens/**/*.cs" Exclude="../../Runtime/**/*.Unity.cs" Link="Runtime/Tokens/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Verdicts made by OpenSSL (Node's crypto.verify) and by the Node SDK's own verifier; see Fixtures/make-*.mjs. -->
+    <EmbeddedResource Include="Fixtures/ed25519-openssl.json" LogicalName="ed25519-openssl.json" />
+    <EmbeddedResource Include="Fixtures/player-token-cases.json" LogicalName="player-token-cases.json" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="$(TestSdkVersion)" />

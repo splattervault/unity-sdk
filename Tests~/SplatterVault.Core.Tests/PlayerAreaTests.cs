@@ -38,7 +38,7 @@ namespace SplatterVault.Core.Tests
         [TestMethod]
         public void Validate_RejectsNullOrBlankIpEntry()
         {
-            Assert.ThrowsException<ArgumentException>(() => PlayerAreasRequest.Validate(new List<string> { "1.2.3.4", null }, null));
+            Assert.ThrowsException<ArgumentException>(() => PlayerAreasRequest.Validate(new List<string> { "192.0.2.4", null }, null));
             Assert.ThrowsException<ArgumentException>(() => PlayerAreasRequest.Validate(new List<string> { "  " }, null));
         }
 
@@ -58,11 +58,11 @@ namespace SplatterVault.Core.Tests
         [TestMethod]
         public void ToJson_LeavesOutAreasWhenNull_AndKeepsOrder()
         {
-            JObject withoutAreas = JObject.Parse(PlayerAreasRequest.ToJson(new[] { "9.9.9.9", "1.1.1.1" }, null));
+            JObject withoutAreas = JObject.Parse(PlayerAreasRequest.ToJson(new[] { "192.0.2.9", "192.0.2.1" }, null));
             Assert.IsNull(withoutAreas["areas"]);
-            CollectionAssert.AreEqual(new[] { "9.9.9.9", "1.1.1.1" }, withoutAreas["playerIps"].Select(t => (string)t).ToArray());
+            CollectionAssert.AreEqual(new[] { "192.0.2.9", "192.0.2.1" }, withoutAreas["playerIps"].Select(t => (string)t).ToArray());
 
-            JObject withAreas = JObject.Parse(PlayerAreasRequest.ToJson(new[] { "1.1.1.1" }, new[] { "europe", "us-east" }));
+            JObject withAreas = JObject.Parse(PlayerAreasRequest.ToJson(new[] { "192.0.2.1" }, new[] { "europe", "us-east" }));
             CollectionAssert.AreEqual(new[] { "europe", "us-east" }, withAreas["areas"].Select(t => (string)t).ToArray());
         }
 

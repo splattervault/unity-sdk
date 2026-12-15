@@ -20,7 +20,7 @@ Or add directly to `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.8"
+    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.9"
   }
 }
 ```
@@ -38,12 +38,29 @@ Copy the `Core/` and `Runtime/` folders into your Unity project's `Assets/Splatt
 
 ## Where Your API Key Lives
 
-**The API key belongs on servers only:** your dedicated server builds, your own backend, or the Unity Editor while you develop. Never put it in a game client build. Anything in a client build (a serialized field, a scene, a prefab, a ScriptableObject, a string in code) can be pulled out by players, and with your key anyone can start and stop your servers and spend your (or your organization's) credits.
+An organization API key can start and stop your servers, spend your credits and, with the right permissions, read and change your players' data and store. Treat it like a database password.
 
-- Read the key from an environment variable on the machine that runs the code: `Environment.GetEnvironmentVariable("SV_API_KEY")`.
-- Wrap code that uses it in `#if UNITY_SERVER || UNITY_EDITOR` so it is left out of client builds (all samples do this).
-- Players connect to the servers you start with the address and code you give them; they never need the key.
-- Game clients sign players in instead of using a key: `SvPlayers` (below) never takes one.
+**Put it only on:**
+
+- an **always-on server** (the platform keeps it out of match rooms and out of player reach),
+- your **own backend** (a service you run yourself, with its own secret store),
+- **editor or build tools** on your own machine (an `#if UNITY_EDITOR` menu item, a CI build step).
+
+**Never put it on:**
+
+- **a match room** (a server started for a match, or a pool server). A game's environment variables that hold secrets can be read in several places on match servers today, so a key set there is not safe.
+- **a game client build.** Anything in a client build (a serialized field, a scene, a prefab, a ScriptableObject, a string in code) can be pulled out by players.
+
+Match rooms and game clients do not need the key: players connect to the address and code you give them, and a game client signs players in with `SvPlayers` (below), which never takes a key. A match room that needs to know who a player is checks their player token with `PlayerTokenVerifier` (see [Verify player tokens](#verify-player-tokens)), which needs no key either.
+
+**One key per purpose.** Create a separate organization key for each job (your matchmaker, your store backend, your build pipeline) and give each only what it needs: a subset of permissions, the games it may touch (allowed games), the addresses it may be used from (allowed IPs) and an expiry. A leaked key then costs you one job, not everything, and you can retire it alone.
+
+**Name the variable `SPLATTERVAULT_API_KEY`, not `SV_*`.** Names that start with `SV_` are the platform's own: container hosts silently drop `SV_*` game variables, and always-on servers reserve `SV_API_KEY` for the platform's own capped key. Always-on servers keep their secrets as always-on server secrets and refuse `SV_*` names; name yours such as `SPLATTERVAULT_API_KEY`. The samples read that name.
+
+- Read the key from an environment variable on the machine that runs the code: `Environment.GetEnvironmentVariable("SPLATTERVAULT_API_KEY")`.
+- Never commit the key to version control.
+- Wrap code that uses it in `#if UNITY_SERVER || UNITY_EDITOR` so it is left out of client builds (all samples do this). Note that `UNITY_SERVER` is also defined in a match room's server build, so the define keeps the key out of clients only; it does not make a match room a safe place for it.
+- **The studio calls are compile-guarded.** `StudioPlayers`, `StudioData`, `StudioStore` and the six player-server methods (`StartPlayerConnectAsync` and the rest) compile only under `UNITY_SERVER`, `UNITY_EDITOR` or the opt-in define `SPLATTERVAULT_STUDIO`. For a backend or tool build that is none of those, add `SPLATTERVAULT_STUDIO` in Player Settings > Scripting Define Symbols. `SPLATTERVAULT_STUDIO` is set per build target: set it only on the backend or tool build's own target (or in its build script), never on the target your game client builds from, or the client build compiles the studio calls too. The rest of `SplatterVaultClient` (sessions, billing, regions, pools, waiting, token verification) is not guarded, so the guard is a safety net, not a substitute for keeping the key off clients.
 
 ## Players: sign-in, data and store
 
@@ -241,13 +258,12 @@ For checks in the Editor or on a device without a real game, the repository has 
 ## Quick Start (servers and tools)
 
 ```csharp
-// Server-side code (dedicated server build or Editor), see "Where Your API Key Lives"
+// Server-side code (always-on server, your backend or an Editor tool), see "Where Your API Key Lives"
 using System;
 using SplatterVault;
-using SplatterVault.MST; // WaitForServerReady
 
 // 1. Create a client with your API key, read from the environment
-var client = new SplatterVaultClient(Environment.GetEnvironmentVariable("SV_API_KEY"));
+var client = new SplatterVaultClient(Environment.GetEnvironmentVariable("SPLATTERVAULT_API_KEY"));
 
 // 2. Discover available game options
 var args = await client.GetConfigurableArgsAsync("your_game_key");
@@ -265,8 +281,8 @@ request.AddCustomVariable("-maxPlayers", "10");       // set max players
 GameSession session = await client.CreateCreditSessionAsync(request);
 Debug.Log($"Server starting! Code: {session.code}");
 
-// 4. Wait until the session is Active: the server is up (throws if the session stops first)
-session = await client.WaitForServerReady(session.id);
+// 4. Wait until the session is ready for players (throws SessionWaitException if it ends first or time runs out)
+session = await client.WaitUntilReadyAsync(session.id);
 
 // 5. Tell players where to connect: the address and the port players join on
 Debug.Log($"Connect to {session.GetJoinHost()}:{session.GetJoinPort()}");
@@ -290,9 +306,9 @@ AlwaysOn.ReportPlayerCount(connectedPlayers.Count); // on every join and leave, 
 
 ## Player servers: players pay for their own server
 
-A player of your game can connect their SplatterVault account to your game once, and then start servers that are paid from their own credits (counted against a monthly limit they choose). This is for your **backend**: every call below uses your **organization** API key (it needs the "Start servers for connected players" permission), so it belongs in a dedicated server, your web backend or the Editor, never in a game client build. Game clients cannot make these calls: they hold no key and call your backend instead. The samples keep the key in `SV_API_KEY` and compile only under `#if UNITY_SERVER || UNITY_EDITOR`.
+A player of your game can connect their SplatterVault account to your game once, and then start servers that are paid from their own credits (counted against a monthly limit they choose). This is for your **backend**: every call below uses your **organization** API key (it needs the "Start servers for connected players" permission), so it belongs on an always-on server, your web backend or an editor tool, never on a match room or in a game client build. Game clients cannot make these calls: they hold no key and call your backend instead. The samples keep the key in `SPLATTERVAULT_API_KEY` and compile only under `#if UNITY_SERVER || UNITY_EDITOR`. These six methods also need `UNITY_SERVER`, `UNITY_EDITOR` or the define `SPLATTERVAULT_STUDIO` (see [Where Your API Key Lives](#where-your-api-key-lives)): a client build that calls them no longer compiles.
 
-All the samples below use the org key through `client`, so they are server-only: keep them under `#if UNITY_SERVER || UNITY_EDITOR`, with the key read from `SV_API_KEY`.
+All the samples below use the org key through `client`, so they are server-only: keep them under `#if UNITY_SERVER || UNITY_EDITOR`, with the key read from `SPLATTERVAULT_API_KEY`.
 
 **1. Connect.** Ask for a link, then send the player's browser to it:
 
@@ -386,6 +402,222 @@ catch (SvApiException e) when (e.Is("too_many_servers")) { /* list and reuse */ 
 
 Other codes: `bad_launch_args` (a launch option players may not set), `rate_limited`, `forbidden` (not an organization key with the permission), `unknown_player`, `game_not_enabled`, `invalid_code` and `identity_in_use` (the exchange).
 
+## Studio calls: players, player data and store from your backend
+
+Three sub-clients on `SplatterVaultClient` give your backend the same studio services the Node SDK has. They use an **organization** key, the key needs the permissions each call names, and the game must have the service switched on in the game console. Read [Where Your API Key Lives](#where-your-api-key-lives) first: they belong on an always-on server, your backend or an editor tool, never on a match room or in a game client.
+
+They are compiled only under `UNITY_SERVER`, `UNITY_EDITOR` or the define `SPLATTERVAULT_STUDIO` (Player Settings > Scripting Define Symbols, for a backend or tool build that is none of those). `SPLATTERVAULT_STUDIO` is set per build target: set it only on the backend or tool build's own target (or in its build script), never on the target your game client builds from, or the client build compiles the studio calls too. Their request and answer models (`StudioSignInRequest`, `DataOp`, `StoreGrantRequest` and the rest) exist in every build: they are plain data and hold no key.
+
+The calls follow the same rules as the Node SDK: a refusal is an `SvApiException` (act on `ErrorCode`), every call takes an optional `CancellationToken` last, and the SDK sends a call again after a failure that may pass only when that is safe. Calls that change something are not sent again after the answer was lost; their exception then has `IsOutcomeUnknown` set, so read before you retry yourself. Store changes take an optional `idempotencyKey`: leave it null and the SDK makes one per call and reuses it on every retry, or pass your own (1 to 128 visible ASCII characters) to make a retry of your own safe too.
+
+### Studio players (`client.StudioPlayers`)
+
+Sign a player in with your own id for them (the same `externalId` is always the same player), import players from another system, or erase a player everywhere. The key needs `org:issue_player_tokens` (sign in, erase) or `org:import_players` (import), and the game's "studio" sign-in must be on.
+
+```csharp
+#if UNITY_SERVER || UNITY_EDITOR || SPLATTERVAULT_STUDIO
+using SplatterVault;
+
+PlayerSignIn signedIn = await client.StudioPlayers.SignInAsync(new StudioSignInRequest
+{
+    gameId = 7,                    // or gameKey = "your_game_key"
+    externalId = "account-1234",   // your own id for the player: 1 to 128 visible ASCII characters
+    displayName = "Ada"
+});
+// Hand signedIn.token (about an hour) to that player's game client. signedIn.player.id is their SplatterVault id.
+
+await client.StudioPlayers.EraseAsync(signedIn.player.id); // everything every studio service keeps about them; cannot be undone
+#endif
+```
+
+`StudioPlayers.ImportAsync(PlayerImportRequest)` imports up to 1,000 rows at a time; set `dryRun = true` to check the rows without writing.
+
+### Studio data (`client.StudioData`)
+
+Read and write players' data and the game's own data. The key needs `org:view_player_data` to read and `org:manage_player_data` to write. Every write is a list of ops (`DataOp.Set`, `DataOp.Delete`, `DataOp.Inc`; `GameDataOp` for the game's data). A write is sent again after a failure only when **every** op carries `ifVersion`; otherwise it is sent once.
+
+```csharp
+#if UNITY_SERVER || UNITY_EDITOR || SPLATTERVAULT_STUDIO
+using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
+using SplatterVault;
+
+// Find the SplatterVault ids of your players (a StudioPlayerRef, or an id string you already have)
+ResolvePlayersAnswer who = await client.StudioData.ResolveAsync(7, new object[]
+{
+    new StudioPlayerRef { provider = "steam", providerId = "76561198000000000" }
+});
+
+string playerId = who.players[0].id;
+
+DataOpResults written = await client.StudioData.UpdateAsync(7, playerId, new List<DataOp>
+{
+    DataOp.Set("profile", "title", JToken.FromObject("Veteran")),
+    DataOp.Inc("stats", "wins", 1)
+});
+
+StudioPlayerDataAnswer data = await client.StudioData.GetAsync(7, playerId, new DataReadQuery { stores = new List<string> { "profile" } });
+
+// Players who erased their account (so you can delete what you copied): walk the pages until NextAsync returns null
+StudioErasedPlayersPager pages = client.StudioData.ErasedPlayerPagesAsync(new ErasedPlayersQuery { since = "2026-01-01T00:00:00Z" });
+for (ErasedPlayersPage page = await pages.NextAsync(); page != null; page = await pages.NextAsync())
+    foreach (ErasedPlayer erased in page.players) { /* delete your copy of erased.id */ }
+#endif
+```
+
+The rest: `ClearAsync`, `GetManyAsync`, `WriteManyAsync`, `GetGameDataAsync`, `UpdateGameDataAsync`, `ImportAsync` and `ListErasedPlayersAsync` (one page at a time).
+
+### Studio store (`client.StudioStore`)
+
+Read the catalog and a player's holdings, and grant, use up, sell, change or reverse items and currency. `player` is the player's SplatterVault id or another system's id for them (see the class's documentation). The key needs `org:view_economy` to read, `org:grant_economy` to change a player's holdings and `org:manage_economy` for `ImportCatalogAsync` and `ImportHoldingsAsync`.
+
+```csharp
+#if UNITY_SERVER || UNITY_EDITOR || SPLATTERVAULT_STUDIO
+using System.Collections.Generic;
+using SplatterVault;
+
+StudioStoreCatalog catalog = await client.StudioStore.GetCatalogAsync();
+StoreHoldings holdings = await client.StudioStore.GetPlayerAsync(playerId);
+
+// Grant 3 of an item; a retry with the same key never grants twice
+StoreTxnResult granted = await client.StudioStore.GrantAsync(playerId, new StoreGrantRequest
+{
+    lines = new List<StoreGrantLine> { new StoreGrantLine { sku = "sword", quantity = 3 } },
+    reason = "Tournament prize"
+}, idempotencyKey: "prize-2026-05-" + playerId);
+
+StoreTxnResult used = await client.StudioStore.ConsumeAsync(playerId, new StoreStudioConsumeRequest
+{
+    lines = new List<StoreConsumeLine> { new StoreConsumeLine { sku = "sword", quantity = 1 } }
+});
+
+// A player's history, newest first: walk the pages until NextAsync returns null
+StudioStoreHistoryPager history = client.StudioStore.HistoryPagesAsync(playerId);
+for (StoreHistoryPage page = await history.NextAsync(); page != null; page = await history.NextAsync())
+    foreach (StoreHistoryEntry entry in page.txns) { /* ... */ }
+#endif
+```
+
+Also: `PurchaseAsync`, `UpdateItemAsync`, `ReverseAsync` (each takes an optional `idempotencyKey`), `GetHistoryAsync` (one page), `SyncMetaPurchasesAsync` (never sent again), and the bulk `ImportCatalogAsync` and `ImportHoldingsAsync`.
+
+## Waiting for a session: `WaitUntilReadyAsync`
+
+`WaitUntilReadyAsync` is the documented way to wait for a session, and it follows the Node SDK's `waitUntilReady`. It reads the session with a pause that grows from 2 s to 10 s and returns when the session is Active **and** the game has said it is ready (`ready`), within 5 minutes by default. It stops at once with `SessionWaitException` when the session ends (`session_ended`) or time runs out (`wait_timeout`), and fails at once on a refusal that cannot pass (such as a 404). It needs no Unity: it works in any server code.
+
+```csharp
+using UnityEngine;
+using SplatterVault;
+
+try
+{
+    GameSession ready = await client.WaitUntilReadyAsync(session.id, new WaitUntilReadyOptions
+    {
+        TimeoutMs = 360000,          // default 300000 (5 minutes)
+        WaitForConnection = true,    // also wait until the host and the port players join on are known (a game that declares no port ends in wait_timeout)
+        RequireSecureUrl = false,    // true: also wait for the wss:// address; a game without browser players, or a server without a certificate, then ends in wait_timeout
+        OnPoll = s => Debug.Log($"Session {s.id}: {s.status}")
+    });
+    Debug.Log($"Connect to {ready.GetJoinHost()}:{ready.GetJoinPort()}");
+}
+catch (SessionWaitException e) when (e.Code == SessionWaitException.SessionEndedCode) { /* the session ended: see the message */ }
+catch (SessionWaitException e) when (e.Code == SessionWaitException.WaitTimeoutCode) { /* not ready in time: the message says what was missing */ }
+```
+
+`WaitForServerReady` and `CreateAndWaitForMSTServer` (`using SplatterVault.MST;`) keep the behavior they always had: they return as soon as the session is Active, read every 5 seconds, and throw `TimeoutException` when the session never became Active in time (they return the last session only when it is Active but the game did not say it is ready and `waitForGameReady` was set). New code should use `WaitUntilReadyAsync`.
+
+## Verify player tokens
+
+A game server that needs to know who is connecting takes the player token the game client was given (by `SvPlayers` or by `StudioPlayers.SignInAsync`) and checks it. The check is done on the server with SplatterVault's public keys: **no API key**, so it is safe on a match room. Ask for the game the token must be for. On a game server or match room use the keyless `PlayerTokenVerifier`; `SplatterVaultClient` needs a key, so `client.VerifyPlayerTokenAsync` is for a backend that already has a client.
+
+```csharp
+using SplatterVault;
+
+var verifier = new PlayerTokenVerifier(new PlayerTokenVerifierOptions { GameId = 7 }); // keep one for the life of the server
+
+try
+{
+    // For each connection: no key, no SplatterVaultClient. The verifier caches SplatterVault's public keys.
+    PlayerTokenClaims who = await verifier.VerifyAsync(tokenFromTheClient);
+    // who.Sub is the player's id, who.Game the game id, who.Exp the end of the token (Unix seconds)
+}
+catch (PlayerTokenException e) when (e.Code == PlayerTokenException.TokenExpiredCode) { /* ask the client to sign in again */ }
+catch (PlayerTokenException e) when (e.Code == PlayerTokenException.TokenInvalidCode) { /* refuse the connection */ }
+catch (PlayerTokenException e) when (e.Code == PlayerTokenException.KeysUnavailableCode) { /* could not fetch the keys: try again shortly */ }
+```
+
+`VerifyPlayerTokenAsync(token, IReadOnlyList<int> gameIds)` accepts several games, and `PlayerTokenVerifierOptions` has `GameIds` too. The client's method does the same check as the keyless verifier above; it only saves you making one. The verifier caches the public keys and checks the signature on the server, so a token is not looked up one by one.
+
+## Game server helpers
+
+For the game server process that SplatterVault starts. They need no key and no Unity (`SplatterVault` namespace).
+
+```csharp
+using System;
+using UnityEngine;
+using SplatterVault;
+
+// Which session am I? (null fields when the game runs somewhere else)
+SessionEnvironment env = SessionEnvironment.Read();
+if (env.OnSplatterVault)
+    Debug.Log($"Session {env.SessionId} ({env.GameType}), room port {env.SlavePort}");
+```
+
+### Secure WebSockets (TLS) for browser players
+
+When **Browser players (secure WebSockets)** is on for your game, each server gets its own certificate (see [Browser games and Unity WebGL](#browser-games-and-unity-webgl-secure-websockets)) in the files named by `SV_TLS_CERT_FILE` and `SV_TLS_KEY_FILE`. `GameServerTls` reads them as PEM text and checks that the certificate and key belong together; `GameServerTlsWatcher` tells you when the server renews them (about every 3 days). Unity transports fix their TLS settings when the listener starts, so the watcher cannot swap the certificate for you: the game uses the renewed pair the next time it starts a listener. A process that cannot restart its listener must be recycled before `NotAfterUtc`.
+
+```csharp
+using System;
+using SplatterVault;
+
+try
+{
+    GameServerTlsCredentials tls = GameServerTls.Load(); // the files from SV_TLS_CERT_FILE and SV_TLS_KEY_FILE
+    // tls.CertificatePem and tls.PrivateKeyPem go to your transport; tls.NotAfterUtc, tls.KeyAlgorithm, tls.Fingerprint
+}
+catch (GameServerTlsException e) when (e.Code == "tls_not_configured") { /* this server has no browser-player certificate: serve without TLS */ }
+
+var watcher = new GameServerTlsWatcher(); // checks the files once a minute by default
+// Call Poll from one thread on a timer, for example once a second; it checks at most once per interval and never throws.
+if (watcher.Poll(out GameServerTlsCredentials renewed))
+{
+    // a renewed pair: use renewed.CertificatePem / renewed.PrivateKeyPem the next time you start a listener;
+    // a transport that cannot restart its listener needs the process recycled before tls.NotAfterUtc
+}
+```
+
+What works with these PEM files:
+
+| Transport | Status |
+|-----------|--------|
+| Unity Transport 2.x and Netcode for GameObjects | Should work: they take the PEM text these helpers return. Not yet tested end to end with SplatterVault certificates. Unity Transport 2.x needs Unity 2022.3 or later. |
+| Mirror SimpleWebTransport | Not supported with the platform's certificates: they use EC keys, and Unity's Mono TLS serves only RSA and DSA keys. |
+| FishNet Bayou | Not supported, for the same reason. |
+
+## Other calls for your backend
+
+- `GetNearestRegionsAsync(playerIps)`: the regions nearest to players' addresses (at most `SplatterVaultClient.MaxPlayerIps`, 32). A public route: the key is not sent.
+- `GetReadyTimesAsync(new ReadyTimesGame { gameKey = "your_game_key" })`: the typical seconds from start to ready, per region.
+- `ListServerPoolsAsync(organizationId?)`: your server pools.
+- `ListCreditSessionsAsync(new ListSessionsQuery { status = "Active" })`, `ListSubscriptionSessionsAsync(...)` and `ListMySessionsAsync(new ListMySessionsQuery { gameType = "..." })`: filtered session lists. `GetMySessionsAsync()` still gives the merged list.
+- `GetKeyOrgCreditsAsync(organizationId?)` and `GetKeyOrgSubscriptionsAsync(organizationId?)`: billing for the organization the key belongs to.
+- Overloads `GetSessionAsync(id, slim)`, `GetCreditStatsAsync(organizationId)`, `GetSubscriptionAsync(includeStripeHistory)` and `UpdateCreditSessionScheduleAsync(..., clearEndTime)` and `UpdateSubscriptionSessionScheduleAsync(..., clearEndTime)` (remove a scheduled end; an end time together with `clearEndTime` throws `ArgumentException`).
+
+### Cancellation, timeouts and retries
+
+Every call takes an optional `CancellationToken` as its last parameter. Cancelling throws `OperationCanceledException` whose inner exception is an `SvApiException` with code `aborted`. Each send has a timeout (30 s; 60 s for create, stop and claim and for player-server start and stop; 120 s for imports). Reads are sent again after no answer, 408, 429, 500, 502, 503 or 504, up to 3 sends with growing pauses, and a `Retry-After` of up to 10 seconds is waited out; calls that change something are never sent again blindly. Change these with `SvClientOptions`:
+
+```csharp
+using System;
+using SplatterVault;
+
+var client = await SplatterVaultClient.CreateAsync(
+    Environment.GetEnvironmentVariable("SPLATTERVAULT_API_KEY"),
+    new SvClientOptions { Timeout = TimeSpan.FromSeconds(15) });
+```
+
+A failed call throws `SvApiException`: `Status`, `ErrorCode`, `RequestId`, `Attempts`, `RetryAfter`, `IsNetworkError`, `IsTransient` and `IsOutcomeUnknown` say what happened.
+
 ## Step-by-Step Guide
 
 ### Step 1: Get Your API Key and Game Key
@@ -394,7 +626,7 @@ Other codes: `bad_launch_args` (a launch option players may not set), `rate_limi
 2. Go to your dashboard and generate an API key
    - **Personal key** (`sv_...`): bills to your personal credits
    - **Organization key** (`sv_org_...`): bills to your org's credits. Create sessions with `CreateCreditSessionAsync`; subscription sessions need a personal key
-3. Set it as the `SV_API_KEY` environment variable on the machines that run your server-side code (see [Where Your API Key Lives](#where-your-api-key-lives))
+3. Set it as the `SPLATTERVAULT_API_KEY` environment variable on the machines that run your server-side code (an always-on server, your backend or your tools; never a match room) (see [Where Your API Key Lives](#where-your-api-key-lives))
 4. Find your **game key** in the game configuration section (e.g., `sys_1774636058786_30e0fc4d`)
 
 ### Step 2: Initialize the Client
@@ -402,7 +634,7 @@ Other codes: `bad_launch_args` (a launch option players may not set), `rate_limi
 ```csharp
 using SplatterVault;
 
-string apiKey = Environment.GetEnvironmentVariable("SV_API_KEY");
+string apiKey = Environment.GetEnvironmentVariable("SPLATTERVAULT_API_KEY");
 
 // Recommended: CreateAsync auto-resolves the org ID for org keys (sv_org_...)
 var client = await SplatterVaultClient.CreateAsync(apiKey);
@@ -565,15 +797,15 @@ else if (session.IsStopped())
     Debug.Log($"Session has ended ({session.stopReason})");
 ```
 
-Or let the SDK poll for you (`using SplatterVault.MST;`):
+Or let the SDK poll for you with `WaitUntilReadyAsync` (see [Waiting for a session](#waiting-for-a-session-waituntilreadyasync)):
 
 ```csharp
-// Returns when the session is Active. Throws InvalidOperationException as soon as the session
-// stops (with its stop reason), or TimeoutException if it never becomes Active.
-GameSession ready = await client.WaitForServerReady(sessionId, maxWaitSeconds: 300);
+// Returns when the session is Active and the game says it is ready. Throws SessionWaitException
+// when the session ends first (session_ended) or time runs out (wait_timeout, 5 minutes by default).
+GameSession ready = await client.WaitUntilReadyAsync(sessionId);
 ```
 
-By default `WaitForServerReady` returns as soon as the session is Active. Pass `waitForGameReady: true` to also wait for the game to say it is ready for players (`ready`). Only do that for a game whose ready signal is configured for every mode it runs: a game with no ready signal never reports `ready`, and the call then returns the Active session once its ready deadline (`readyDeadlineAt`, about 5 minutes after the server is up) has passed or when `maxWaitSeconds` runs out. If the API does not report readiness at all (`ready` is null), it returns on Active.
+`WaitForServerReady` (`using SplatterVault.MST;`) still works and keeps its old behavior: it returns as soon as the session is Active (pass `waitForGameReady: true` to also wait for the game's ready signal), reads every 5 seconds, throws `InvalidOperationException` when the session stops and `TimeoutException` when it never became Active in time (with `waitForGameReady`, an Active session whose game did not say it is ready is returned as it is). A game with no ready signal never reports `ready`: `WaitUntilReadyAsync` then returns the Active session once its ready deadline (`readyDeadlineAt`, about 5 minutes after the server is up) has passed.
 
 #### Where players join
 
@@ -592,8 +824,8 @@ A game played in a web browser, including a **Unity WebGL** build, can only open
 ```csharp
 // Server and tools code (your backend or master server), never the WebGL build: it uses the API key.
 // A new server may wait a few minutes for its certificate: allow about six.
-GameSession session = await client.WaitForServerReady(sessionId, maxWaitSeconds: 360, waitForGameReady: true);
-string url = session.GetBrowserUrl();   // "wss://203.0.113.10:8100", or null (see below)
+GameSession session = await client.WaitUntilReadyAsync(sessionId, new WaitUntilReadyOptions { TimeoutMs = 360000, RequireSecureUrl = true });
+string url = session.GetBrowserUrl();   // "wss://203.0.113.10:8100"; never null here: without a certificate the wait ends in wait_timeout
 // Send url to the players' WebGL clients (with their match ticket); they connect to it with a WebSocket transport.
 ```
 
@@ -605,6 +837,7 @@ string url = session.GetBrowserUrl();   // "wss://203.0.113.10:8100", or null (s
 - It is null for a game without browser players, on a server that could not get a certificate (it still runs, without TLS), and on an older API. Browser-player support is switched on by SplatterVault for the whole platform, separately from your game's setting: until it is on, there is no `url`.
 - The address uses the server's IPv4 address (the certificate is for that address), not a host name.
 - The WebGL client never holds the API key: it gets the address from your backend. See the browser games guide on the SplatterVault developer pages.
+- Serving `wss://` from a Unity game server: [Game server helpers](#game-server-helpers) read the certificate files and tell you when they renew, and list which transports can use them.
 
 ### Step 6: Stop a Session
 
@@ -643,17 +876,19 @@ try
 {
     PoolClaimResponse claimed = await client.ClaimPoolServerAsync(poolId, claim);
 
-    // Wait for the game's ready signal (using SplatterVault.MST;), then read where players join.
+    // Wait for the game's ready signal and the join port, then read where players join.
     // A game launched with the room port has no join port in the claim answer: its room registers after the claim.
-    GameSession session = await client.WaitForServerReady(claimed.sessionId, waitForGameReady: true);
+    GameSession session = await client.WaitUntilReadyAsync(claimed.sessionId, new WaitUntilReadyOptions { WaitForConnection = true });
     int? port = session.GetJoinPort();          // null while the room's port is not known yet: read the session again
     Debug.Log($"Session {session.id}: connect to {session.GetJoinHost()}:{port} (code {session.code})");
 }
-catch (Exception ex)
+catch (SvApiException ex) when (ex.Status == 409 || !ex.IsOutcomeUnknown)
 {
-    // 409 when no warm server is free right now: create a session instead, or retry
+    // Refused, nothing claimed (409 when no warm server is free right now): create a session instead, or retry later.
     Debug.LogWarning($"Claim failed: {ex.Message}");
 }
+// Not caught above: a claim whose outcome is unknown (ex.IsOutcomeUnknown: a timeout, no answer, 500/502/504) may have
+// claimed a server. Never create a server after it: list your sessions (GetMySessionsAsync) to find the claimed one first.
 ```
 
 - **Who may claim:** the owner of a personal pool; for an organization's pool, an org API key or member with the `org:manage_pools` permission.
@@ -702,8 +937,8 @@ for (int i = 0; i < 4; i++)
 ### Organization Server Management
 
 ```csharp
-// CreateAsync auto-resolves org ID — no need to provide it (SV_API_KEY holds an sv_org_... key)
-var client = await SplatterVaultClient.CreateAsync(Environment.GetEnvironmentVariable("SV_API_KEY"));
+// CreateAsync auto-resolves org ID — no need to provide it (SPLATTERVAULT_API_KEY holds an sv_org_... key)
+var client = await SplatterVaultClient.CreateAsync(Environment.GetEnvironmentVariable("SPLATTERVAULT_API_KEY"));
 Debug.Log($"Organization: {client.AuthContext.organizationName}");
 
 // Session creation bills to org credits automatically
@@ -793,11 +1028,13 @@ The **MST Spawner** sample (`SplatterVaultMSTSpawner`) wraps this, and can claim
 // Recommended: auto-resolves org ID for org keys
 await SplatterVaultClient.CreateAsync(string apiKey)
 await SplatterVaultClient.CreateAsync(string apiKey, string baseUrl)
+await SplatterVaultClient.CreateAsync(string apiKey, SvClientOptions options, CancellationToken ct = default)
 
 // Manual construction (org ID must be set separately for org-scoped endpoints)
 new SplatterVaultClient(string apiKey)
 new SplatterVaultClient(string apiKey, int organizationId)
 new SplatterVaultClient(string apiKey, string baseUrl)
+new SplatterVaultClient(string apiKey, SvClientOptions options, int? organizationId = null)
 ```
 
 #### Properties
@@ -834,6 +1071,14 @@ new SplatterVaultClient(string apiKey, string baseUrl)
 | `StartPlayerServerAsync(playerId, gameId, serverSizeId, friendlyName?, launchArgs?, idleTimeoutMinutes?, requestedArea?)` | `StartedPlayerServer` | Start a server paid from the player's credits |
 | `ListPlayerServersAsync(playerId, gameId)` | `List<PlayerServerSummary>` | The player's running servers and the newest 20 |
 | `StopPlayerServerAsync(playerId, sessionId)` | `StopPlayerServerResult` | Stop one of them |
+| `WaitUntilReadyAsync(sessionId, options?)` | `GameSession` | Wait until the session is Active and ready ([details](#waiting-for-a-session-waituntilreadyasync)); throws `SessionWaitException` |
+| `ListCreditSessionsAsync(query?)`, `ListSubscriptionSessionsAsync(query?)`, `ListMySessionsAsync(query?)` | `List<GameSession>` | Filtered session lists |
+| `GetNearestRegionsAsync(playerIps?)` | `NearestRegionsAnswer` | Regions nearest to players (public route, no key sent) |
+| `GetReadyTimesAsync(game)` | `ReadyTimesAnswer` | Typical seconds to ready, per region |
+| `ListServerPoolsAsync(organizationId?)` | `List<ServerPool>` | Your server pools |
+| `GetKeyOrgCreditsAsync(organizationId?)`, `GetKeyOrgSubscriptionsAsync(organizationId?)` | `OrgCreditStats`, `List<Subscription>` | Billing of the key's organization |
+| `VerifyPlayerTokenAsync(token, gameId)` | `PlayerTokenClaims` | Check a player token on the server, no key ([details](#verify-player-tokens)) |
+| `StudioPlayers`, `StudioData`, `StudioStore` | sub-clients | Studio calls ([details](#studio-calls-players-player-data-and-store-from-your-backend)); `UNITY_SERVER`, `UNITY_EDITOR` or `SPLATTERVAULT_STUDIO` only |
 | `GetCreditBalanceAsync()` | `CreditBalance` | Get personal credit balance |
 | `GetCreditStatsAsync()` | `CreditStats` | Get detailed credit stats |
 | `GetSubscriptionAsync()` | `SubscriptionDetails` | Get subscription info |
@@ -841,13 +1086,13 @@ new SplatterVaultClient(string apiKey, string baseUrl)
 | `GetOrgCreditBalanceAsync(orgId?)` | `OrgCreditStats` | Get org credit balance |
 | `GetOrgSubscriptionAsync(orgId?)` | `OrgSubscriptionInfo` | Get org subscription |
 
-All methods also accept optional `Action<T> onSuccess` and `Action<string> onError` callbacks.
+All methods also accept optional `Action<T> onSuccess` and `Action<string> onError` callbacks (the exceptions are `WaitUntilReadyAsync`, `VerifyPlayerTokenAsync` and `InitializeAsync`, which have none or only throw; the pager factories `HistoryPagesAsync` and `ErasedPlayerPagesAsync` send nothing and take neither callbacks nor a token, their `NextAsync` takes the token), and an optional `CancellationToken` last. If `onSuccess` throws after a write was applied, `onError` runs and the exception is rethrown, although the change was made: don't retry a change from `onError` or a `catch` without its idempotency key (store changes: `SvApiException.IdempotencyKey` or the key you passed; creating or claiming a server has none, so check your sessions first).
 
 Extension methods in `SplatterVault.MST`:
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `WaitForServerReady(sessionId, maxWaitSeconds = 300, onStatusUpdate = null, waitForGameReady = false)` | `GameSession` | Poll until the session is Active (with `waitForGameReady`, until the game is ready); throws as soon as the session stops (see [Step 5](#step-5-monitor-session-status)) |
+| `WaitForServerReady(sessionId, maxWaitSeconds = 300, onStatusUpdate = null, waitForGameReady = false)` | `GameSession` | Poll until the session is Active (with `waitForGameReady`, until the game is ready); throws as soon as the session stops; new code should use `WaitUntilReadyAsync` (see [Step 5](#step-5-monitor-session-status)) |
 | `CreateAndWaitForMSTServer(request, onProgress)` | `MSTServerInfo` | Create a credit session and wait until it is Active |
 | `session.GetMSTServerInfo()` | `MSTServerInfo` | Session details for MST: `ipAddress` is `slaveIp`, `port` (`int?`) is `GetJoinPort()`, null while not known |
 | `session.GetConnectionString()` | `string` | `"ip:port"` from `slaveIp` and `GetJoinPort()`; null until both are known |
@@ -869,6 +1114,15 @@ Extension methods in `SplatterVault.MST`:
 | `channel` | `string` | Build channel name (e.g., "stable", "beta") |
 | `customVariables` | `Dictionary<string, object>` | Launch argument overrides (sent to the API as `environmentVariables`) |
 | `autoDestroyOnProcessExit` | `bool?` | Stop the session when the game process exits. Null = the game's default |
+| `serverName` | `string` | Name of the server (empty is not sent) |
+| `mode` | `string` | Game mode (empty is not sent) |
+| `volumeId` | `int?` | Volume to attach |
+| `configFileOverrides` | `Dictionary<string, Dictionary<string, string>>` | Config file overrides (file, then key and value) |
+| `presetId` | `int?` | Game config preset |
+| `reservedIpId` | `int?` | Reserved IP to use |
+| `isLive` | `bool?` | Mark the session live |
+| `shareConnectionInfo` | `bool?` | Share the connection details |
+| `matchSize` | `string` | Match size (empty is not sent) |
 | `idleTimeoutMinutes` | `int?` | Stop the session after this many minutes with no connections (5–1440). Null = never (see [Idle Timeout](#idle-timeout)) |
 
 **Setters:** `SetRegion()`, `SetRegionArea()`, `SetPlayerIps()`, `SetScheduledStartTime()`, `SetScheduledEndTime()`, `SetOrganizationId()`, `SetBuildId()`, `SetChannel()`, `SetAutoDestroyOnProcessExit()`, `SetIdleTimeoutMinutes()`, `AddCustomVariable()`, `SetCustomVariables()`, `ClearCustomVariables()`
@@ -898,6 +1152,7 @@ Extension methods in `SplatterVault.MST`:
 | `ready` | `bool?` | True once the game said it is ready for players. Null when the API does not report readiness |
 | `readyAt` | `string` | When the game first said it was ready (ISO 8601, UTC) |
 | `readyDeadlineAt` | `string` | When the game was expected to be ready by: server up + 5 minutes (ISO 8601, UTC). Recorded only |
+| `cancelScheduleMessage` | `string` | After `Cancel*SessionScheduleAsync`: the API's message (not part of the API's session object) |
 
 **Helpers:** `IsActive()`, `IsPending()`, `IsScheduled()`, `IsStopped()`, `IsReady()`, `IsIdleTimedOut()`, `GetJoinHost()`, `GetJoinPort()` (null while not known), `GetBrowserUrl()` (`connection.url`: the `wss://` address of a browser game, or null), `GetServerPort()` (obsolete: `GetJoinPort() ?? 8100`), `GetScheduledStartTime()`, `GetScheduledEndTime()`, `GetServerStartTime()`, `GetIdleSince()`, `GetLastPeerSampleAt()`, `GetReadyAt()`, `GetReadyDeadlineAt()`
 
@@ -910,6 +1165,14 @@ Extension methods in `SplatterVault.MST`:
 | `idleTimeoutMinutes` | `int?` | Stop after this many minutes with no connections (5–1440) |
 | `autoDestroyOnProcessExit` | `bool?` | Stop when the game process exits. Null = the game's default |
 | `scheduledEndTime` | `string` | ISO 8601 auto-stop time |
+| `presetId` | `int?` | Game config preset |
+| `configFileOverrides` | `Dictionary<string, Dictionary<string, string>>` | Config file overrides |
+| `isLive` | `bool?` | Mark the session live |
+| `shareConnectionInfo` | `bool?` | Share the connection details |
+| `streamUrl` | `string` | Stream address (empty is not sent) |
+| `shareTargets` | `PoolClaimShareTargets` | Who to share with (sent only with at least one id) |
+| `organizationId` | `int?` | Organization to bill |
+| `ttlSeconds` | `int?` | Lifetime of the claim |
 
 **Setters:** `SetScheduledEndTime()`, `SetIdleTimeoutMinutes()`, `SetAutoDestroyOnProcessExit()`, `AddCustomVariable()`, `SetCustomVariables()`, `ClearCustomVariables()`
 
@@ -918,6 +1181,7 @@ Extension methods in `SplatterVault.MST`:
 |-------|------|-------------|
 | `sessionId` | `int` | The new session on the claimed server |
 | `connection` | `SessionConnectionInfo` | How players connect (null if the server has no address yet) |
+| `serverInstanceId` | `int` | The warm server instance that was claimed |
 
 #### RegionAreasResponse / RegionAreaInfo
 | Field | Type | Description |
@@ -1042,7 +1306,7 @@ The limit is 500 requests a minute per caller (your key's organization, or your 
 
 ## Error Handling (SplatterVaultClient)
 
-Player services throw `SvApiException` (see [Errors, retries and limits](#errors-retries-and-limits)). `SplatterVaultClient` methods throw exceptions on failure. Use try/catch or the callback pattern:
+Player services throw `SvApiException` (see [Errors, retries and limits](#errors-retries-and-limits)). `SplatterVaultClient` methods throw an `SvApiException` (namespace `SplatterVault.Core`, an `Exception`) for a refusal or a request with no answer: `Status` is the HTTP status (0: no answer), `ErrorCode` the API's `error`. Its message starts `API Error: ` followed by the API's message (its error name first when the answer has one, such as `API Error: Forbidden: Insufficient credits to start a session`); a request with no answer says what happened instead (`API Error: No answer from SplatterVault in time. ...`). Each call's `onError` gets that same message, then the exception is thrown. Act on `Status` and `ErrorCode`, not on the message. Use try/catch or the callback pattern:
 
 ```csharp
 // Try/catch pattern
@@ -1050,18 +1314,26 @@ try
 {
     var session = await client.CreateCreditSessionAsync(request);
 }
-catch (Exception ex)
+catch (SvApiException ex) when (ex.IsOutcomeUnknown)
 {
-    // ex.Message contains: "API Error (403): Insufficient credits to start a session"
-    Debug.LogError(ex.Message);
+    // Timed out, no answer, or 500/502/504: the server MAY have been created (and is then billed). Do not just create
+    // again: list your sessions (GetMySessionsAsync) and look for it first, or you can end up with two servers.
+    Debug.LogWarning(ex.Message);
+}
+catch (SvApiException ex)
+{
+    // Refused, nothing was created. ex.Message such as "API Error: Forbidden: Insufficient credits to start a session"
+    Debug.LogError($"{ex.Status} {ex.ErrorCode}: {ex.Message}");
 }
 
-// Callback pattern
+// Callback pattern (onError gets the message; the call still throws, so keep the await inside a try/catch)
 await client.CreateCreditSessionAsync(request,
     onSuccess: (session) => Debug.Log($"Created: {session.code}"),
     onError: (error) => Debug.LogError(error)
 );
 ```
+
+**Outcome unknown.** Creating, stopping and claiming a server (`CreateCreditSessionAsync`, `CreateSubscriptionSessionAsync`, `StopCreditSessionAsync`, `StopSubscriptionSessionAsync`, `StopSessionAsync`, `ClaimPoolServerAsync`), like renaming and rescheduling, are never sent again by the client. When one ends without a clear answer (a timeout, no answer, HTTP 500, 502 or 504, or a 2xx answer that is not JSON), `SvApiException.IsOutcomeUnknown` is true: the change may have been applied. Retrying a create or claim after a timeout can start a second server that is billed too; check your sessions first. A stop is safe to send again (stopping a stopped session answers 400).
 
 **Common errors:**
 | Code | Meaning |
@@ -1076,7 +1348,7 @@ await client.CreateCreditSessionAsync(request,
 ## Troubleshooting
 
 ### "API key is required"
-The key was empty: set the `SV_API_KEY` environment variable on the machine running the server or the Editor (restart the Editor after setting it). Don't commit keys to version control, and never put them in a game client build.
+The key was empty: set the `SPLATTERVAULT_API_KEY` environment variable on the machine running your backend, always-on server or the Editor (restart the Editor after setting it). Don't commit keys to version control, and never put them in a game client build.
 
 ### "Game type configuration not found"
 Your `gameKey` doesn't match an active config. Check it on your dashboard.

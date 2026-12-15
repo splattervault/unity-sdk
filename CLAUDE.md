@@ -14,7 +14,7 @@ This SDK consumes the ppg-vpl backend API (`../ppg-vpl/api/`). It is one of seve
 - **vpl-ux** (`../vpl-ux/`) — Third-party league frontend (league/team/matchup subset)
 - **dedicatedServer** (`../ppg-vpl/dedicatedServer/`) — Game server wrapper (Socket.IO)
 
-**When API endpoints change** in `../ppg-vpl/api/`, this SDK's `SplatterVaultClient.cs` and `Models.cs` may need updates.
+**When API endpoints change** in `../ppg-vpl/api/`, this SDK's `SplatterVaultClient.cs`, `Models.cs` and the operation table `Runtime/Server/SvServerOperations.cs` may need updates (`Tests~/SplatterVault.Core.Tests/ServerContractTests.cs` fails when the table drifts from `Tools~/sdk-mock/studio-api.json`).
 
 ## Repository Structure
 
@@ -24,7 +24,11 @@ Core/                              — SplatterVault.Core assembly (noEngineRefe
 ├── Players/                       — SvPlayers (entry), SvAuth, SvPlayerDataApi + SvDataOps, SvStoreApi, SvModels, SvPipeline
 Runtime/                           — SplatterVault.Runtime assembly (references Core)
 ├── SplatterVaultClient.cs         — Server/tools API client (API key; all v3 HTTP methods)
+├── SplatterVaultClient.Unity.cs   — Unity-only half of the client (default UnityWebRequest transport, WebGL refusal)
 ├── Models.cs                      — v3 request/response models
+├── Server/                        — engine-free server/tools layer: SvServerOperations (the 59-operation table, Node's retry modes), SvServerHttp (the sender: key header, retries, timeouts, errors), SvClientOptions, SessionWait (WaitUntilReadyAsync), Studio{Players,Data,Store}Client (compiled only under UNITY_SERVER || UNITY_EDITOR || SPLATTERVAULT_STUDIO; their request/answer models are unguarded and exist in every build)
+├── GameServer/                    — SessionEnvironment, GameServerTls (PEM cert/key from SV_TLS_CERT_FILE / SV_TLS_KEY_FILE, DER pair check that works on Unity's Mono), GameServerTlsWatcher
+├── Tokens/                        — PlayerTokenVerifier (offline Ed25519 in plain C#, JWKS cache), VerifyPlayerTokenAsync's engine
 ├── MSTExtensions.cs               — Master Server Toolkit integration
 ├── SplatterVault.Runtime.asmdef   — Unity assembly definition
 ├── Players/                       — UnityWebRequestTransport, SvUnityPlatform (registers defaults at startup), Android Keystore, iOS Keychain, Windows DPAPI stores
@@ -35,21 +39,21 @@ Editor/                            — SplatterVault.Editor assembly (Editor onl
 ├── SvLinkXmlProvider.cs           — IUnityLinkerProcessor: hands Runtime/link.xml to the linker in every IL2CPP build
 Samples~/
 ├── PlayerAccounts/, PlayerData/, Store/, PlatformSignIn/ — game client samples (no API key; Meta/Steam behind SV_META_PLATFORM / STEAMWORKS_NET)
-├── BasicExamples/, MSTIntegration/ — server/tools code only: #if UNITY_SERVER || UNITY_EDITOR, key from SV_API_KEY
+├── BasicExamples/, MSTIntegration/ — server/tools code only: #if UNITY_SERVER || UNITY_EDITOR, key from SPLATTERVAULT_API_KEY
 Tests~/                            — Unity skips folders ending in ~ (no .meta files needed, nothing imported)
-├── SplatterVault.Core.Tests/      — dotnet test (MSTest) of the real Core sources with a fake transport, plus Runtime/Models.cs (engine-free: session join helpers, region areas; a check that every [Serializable] model is in Runtime/link.xml); never talks to a server
-├── SplatterVault.Tests/           — .NET 8 integration harness (own copy of the client; defaults to production, do not run casually; `--models-only` runs the offline model checks, including the Region drift check)
+├── SplatterVault.Core.Tests/      — dotnet test (MSTest), 598 tests: the real Core sources plus Runtime/Models.cs, Runtime/Server, Runtime/GameServer and Runtime/Tokens (engine-free) with a fake transport; per-operation call tests, a contract test against Tools~/sdk-mock/studio-api.json, a check that every model is in Runtime/link.xml; never talks to a server
+├── SplatterVault.Tests/           — DEPRECATED, to be deleted (owner): the old .NET 8 harness with its own stale copy of the client; do not run it or add to it
 .npmignore                         — keeps repo-only files without a .meta (CLAUDE.md, .gitignore) out of the registry package (npm pack, as OpenUPM builds it); add any new top-level file without a .meta here, and repeat .gitignore rules here (npm skips .gitignore once .npmignore exists)
 ```
 
 ## API Key Rule
 
-The API key belongs on servers only (dedicated server builds, a backend, the Editor). Never in a game client build, a serialized field, scene, prefab or ScriptableObject: anyone who extracts it can start/stop the org's servers and spend its credits. Samples read it from the `SV_API_KEY` environment variable inside `#if UNITY_SERVER || UNITY_EDITOR`. Game clients use `SvPlayers` (player sign-in, SDK 4.0), which never accepts or sends an API key (the pipeline strips any `X-API-Key` header).
+The API key belongs only on an always-on server, a studio's own backend, or editor/build tools. Never on a match room (game environment secrets are readable in several places on match servers) and never in a game client build, a serialized field, scene, prefab or ScriptableObject: anyone who extracts it can start/stop the org's servers and spend its credits. One least-privilege key per purpose (permission subset, allowed games, allowed IPs, expiry). Do not name the variable `SV_*` when you store it as an always-on server secret (always-on servers refuse `SV_*` names and reserve `SV_API_KEY`). Samples and docs read `SPLATTERVAULT_API_KEY` inside `#if UNITY_SERVER || UNITY_EDITOR`. The studio calls (`StudioPlayers`, `StudioData`, `StudioStore` and the six player-server methods) compile only under `UNITY_SERVER`, `UNITY_EDITOR` or the opt-in define `SPLATTERVAULT_STUDIO`; the rest of `SplatterVaultClient` is not guarded. Game clients use `SvPlayers` (player sign-in, SDK 4.0), which never accepts or sends an API key (the pipeline strips any `X-API-Key` header); a match room checks player tokens with the keyless `PlayerTokenVerifier` (`client.VerifyPlayerTokenAsync` is the same check for a backend that already has a client).
 
 ## Package Info
 
 - Package name: `com.splattervault.sdk`
-- Version: 4.0.0-preview.8 (4.0.0-preview.2 is on OpenUPM)
+- Version: 4.0.0-preview.9 (4.0.0-preview.2 is on OpenUPM)
 - Unity requirement: 2020.2+ (`UnityWebRequest.Result`)
 - Runtime dependency: `com.unity.nuget.newtonsoft-json` 3.0.2 (declared in package.json; its DLL is auto-referenced, so the asmdef lists no reference)
 - Install via Unity Package Manager: `https://github.com/splattervault/unity-sdk.git` (a move to a `splattervault` GitHub org is planned: keep this URL identical in package.json, README, INSTALLATION and here so it is one find/replace)
@@ -99,13 +103,22 @@ All requests use API key authentication via `X-API-Key` header (not JWT Bearer t
 
 ### Server Pools
 
-- `POST /server-pools/{id}/claim` — Claim a warm pool server (`ClaimPoolServerAsync`). Body: friendlyName, mode, argOverrides, idleTimeoutMinutes, autoDestroyOnProcessExit, scheduledEndTime. Answer: `{ sessionId, serverInstanceId, connection }`; the SDK models `sessionId` and `connection` (serverInstanceId is internal). Org keys need `org:manage_pools`. 409 = no warm server free.
+- `POST /server-pools/{id}/claim` — Claim a warm pool server (`ClaimPoolServerAsync`). Body: friendlyName, mode, argOverrides, idleTimeoutMinutes, autoDestroyOnProcessExit, scheduledEndTime. Answer: `{ sessionId, serverInstanceId, connection }`; the SDK models all three (`PoolClaimResponse.serverInstanceId` is public). Request body also takes presetId, configFileOverrides, isLive, shareConnectionInfo, streamUrl, shareTargets, organizationId, ttlSeconds. Org keys need `org:manage_pools`. 409 = no warm server free.
 
 ### Regions
 
 - `GET /regions/areas?gameKey=&for=pools` — Region areas (`GetRegionAreasAsync`): `{ areas: [{ id, label, regions }] }`. Public; the `X-API-Key` header goes only with a `gameKey` and never with `for=pools` (`RegionAreasRequest` in Models.cs builds path + key decision, unit-tested), mirroring the Node SDK's `regions.areas`.
 - `POST /regions/player-areas` — Player areas (`GetPlayerAreasAsync`, `GetPlayerAreaAsync`): `{ playerIps, areas? }` → `{ players: [{ ip, located, area, region, countryCode }] }`. Sent WITH the key; server or matchmaker only (`PlayerAreasRequest` in Models.cs validates and builds the body, unit-tested). Mirrors the Node SDK `regions.playerAreas`.
 - Player servers (org key, server side only; `PlayerServersRequest` in Models.cs validates and builds each request, unit-tested; a refusal is an `SvApiException` with `BuyUrl`, built by `ApiFailure`): `POST /studio/player-connect` (`StartPlayerConnectAsync`), `POST /studio/player-connect/exchange` (`ExchangePlayerConnectAsync`), `GET /studio/players/{playerId}/connection?gameId=` (`GetPlayerConnectionAsync`), `POST /studio/players/{playerId}/servers` (`StartPlayerServerAsync`; body field is `requestedArea`), `GET /studio/players/{playerId}/servers?gameId=` (`ListPlayerServersAsync`), `POST /studio/players/{playerId}/servers/{sessionId}/stop` (`StopPlayerServerAsync`).
+
+- Parity with the Node SDK 0.8.0 (operation table in `Runtime/Server/SvServerOperations.cs`, checked against `Tools~/sdk-mock/studio-api.json`):
+  - Regions and pools: `POST /regions/nearest` (`GetNearestRegionsAsync`, public, no key sent), `GET /regions/ready-times` (`GetReadyTimesAsync`), `GET /server-pools` (`ListServerPoolsAsync`).
+  - Session lists: `GET /credits/sessions` and `/subscriptions/sessions` with `organizationId`, `status` (`ListCreditSessionsAsync`, `ListSubscriptionSessionsAsync`), `GET /game-sessions/my-sessions` with `gameType`, `status` (`ListMySessionsAsync`); `GET /game-sessions/{id}?slim=true` (`WaitUntilReadyAsync`).
+  - Player tokens: `GET /player-auth/keys` (public keys, no API key; `VerifyPlayerTokenAsync`, `PlayerTokenVerifier`).
+  - Studio players (`client.StudioPlayers`): `POST /player-auth/studio`, `POST /player-auth/studio/import`, `DELETE /player-auth/studio/players/{playerId}`.
+  - Studio data (`client.StudioData`): `/studio-data/games/{gameId}/players/resolve`, `/players/{playerId}/data` (GET, PATCH, DELETE), `/data/get`, `/data/write`, `/game-data` (GET, PATCH), `/import`, and `GET /studio-data/erased-players`.
+  - Studio store (`client.StudioStore`): `GET /store/studio/catalog`, `/store/studio/players/{player}` (+ `/history`, `/grants`, `/consume`, `/purchases`, `/items/{instanceId}`, `/reversals`, `/platform-purchases/meta`) and `/store/studio/imports/{catalog,holdings}`; changes carry an `Idempotency-Key`.
+  - Every request sends `Accept: application/json`; `/auth/me` is the one route outside the table (`SvServerOperations.AuthMe`).
 
 ### Game Configuration
 

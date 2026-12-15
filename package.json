@@ -1,6 +1,6 @@
 {
   "name": "com.splattervault.sdk",
-  "version": "4.0.0-preview.8",
+  "version": "4.0.0-preview.9",
   "displayName": "SplatterVault SDK",
   "description": "Official Unity SDK for SplatterVault. Game clients: player sign-in and accounts (Meta Quest, Steam, Xsolla, PlayFab, Supabase, SplatterVault accounts, email, guests), player data and the store, with no API key. Servers and tools: create, manage and monitor dedicated game servers, with Master Server Toolkit integration.",
   "unity": "2020.2",
@@ -54,12 +54,12 @@
     },
     {
       "displayName": "Basic Examples",
-      "description": "Server-side session management: SimpleSessionManager and TournamentManager (Editor and dedicated server builds only; API key from an environment variable)",
+      "description": "Server-side session management: SimpleSessionManager and TournamentManager (editor tools, your backend or an always-on server only, never a match room or a game client; API key from the SPLATTERVAULT_API_KEY environment variable)",
       "path": "Samples~/BasicExamples"
     },
     {
       "displayName": "MST Spawner",
-      "description": "Server-side spawner for a Master Server Toolkit master server: starts or claims SplatterVault servers that register their own rooms (Editor and dedicated server builds only)",
+      "description": "Server-side spawner for a Master Server Toolkit master server: starts or claims SplatterVault servers that register their own rooms (editor tools, your backend or an always-on server only; API key from SPLATTERVAULT_API_KEY)",
       "path": "Samples~/MSTIntegration"
     }
   ]
