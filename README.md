@@ -586,11 +586,26 @@ if (watcher.Poll(out GameServerTlsCredentials renewed))
 }
 ```
 
+Load the pair into Unity Transport with the string overloads, which take PEMs up to 16 KB (the `FixedString4096Bytes` overloads stop at 4 KB):
+
+```csharp
+var settings = new NetworkSettings();
+settings.WithSecureServerParameters(tls.CertificatePem, tls.PrivateKeyPem);
+// then create the driver with WebSocketNetworkInterface and these settings
+```
+
+The server negotiates TLS 1.2 with NIST curves (P-256, P-384, P-521) and no TLS 1.3 or X25519; all current browsers accept it.
+
+**Limit: native Unity clients.** A native Unity Transport client (`WithSecureClientParameters`, Unity's own TLS, as in desktop and Quest builds) cannot verify the platform's IP-only certificates and fails with `AuthenticationFailure`. Browsers and WebGL builds (which use the browser's WebSocket) are fine. Native clients should connect over the plain or UDP connection, not the `wss://` address.
+
+**Tip:** if your build zip starts through a wrapper script, keep the Unity player in a subfolder. The platform currently runs the first executable it finds at the zip root.
+
 What works with these PEM files:
 
 | Transport | Status |
 |-----------|--------|
-| Unity Transport 2.x and Netcode for GameObjects | Should work: they take the PEM text these helpers return. Not yet tested end to end with SplatterVault certificates. Unity Transport 2.x needs Unity 2022.3 or later. |
+| Unity Transport 2.x | Tested: Unity 2022.3.55f1 with `com.unity.transport` 2.4.0, a Linux dedicated-server player (Mono) on a SplatterVault server, serving `wss://` with the platform's certificate over `WebSocketNetworkInterface`. Browser-style clients (system trust) verified it; it also ran on a Windows Mono player. Both PKCS#8 (`BEGIN PRIVATE KEY`) and SEC1 keys load. Needs Unity 2022.3 or later. IL2CPP server builds are not tested. |
+| Netcode for GameObjects | `UnityTransport.SetServerSecrets` wraps the same call; not separately tested. |
 | Mirror SimpleWebTransport | Not supported with the platform's certificates: they use EC keys, and Unity's Mono TLS serves only RSA and DSA keys. |
 | FishNet Bayou | Not supported, for the same reason. |
 
