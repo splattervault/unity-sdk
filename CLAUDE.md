@@ -53,7 +53,7 @@ The API key belongs only on an always-on server, a studio's own backend, or edit
 ## Package Info
 
 - Package name: `com.splattervault.sdk`
-- Version: 4.0.0-preview.9 (4.0.0-preview.2 is on OpenUPM)
+- Version: 4.0.0 (`main` carries the 4.x line; OpenUPM builds the package from release tags, so 4.0.0 appears there once the `v4.0.0` tag is pushed)
 - Unity requirement: 2020.2+ (`UnityWebRequest.Result`)
 - Runtime dependency: `com.unity.nuget.newtonsoft-json` 3.0.2 (declared in package.json; its DLL is auto-referenced, so the asmdef lists no reference)
 - Install via Unity Package Manager: `https://github.com/splattervault/unity-sdk.git` (a move to a `splattervault` GitHub org is planned: keep this URL identical in package.json, README, INSTALLATION and here so it is one find/replace)

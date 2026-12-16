@@ -1,6 +1,6 @@
 # SplatterVault Unity SDK
 
-Official Unity SDK for the SplatterVault platform, in two parts:
+Official Unity SDK for the SplatterVault platform. **Current version: 4.0.0** (stable). The `main` branch carries the 4.x line; pin a release tag such as `#v4.0.0` when you install from git. Two parts:
 
 - **Game clients** (`SvPlayers`, SDK 4.0): sign players in (Meta Quest, Steam, Xsolla, PlayFab, Supabase, Sign in with SplatterVault, SplatterVault email accounts, guests), keep their saves and settings (player data), and run your store (currencies, catalog, inventory, purchases). No API key: see [Players: sign-in, data and store](#players-sign-in-data-and-store).
 - **Servers and tools** (`SplatterVaultClient`, with an API key): create and manage dedicated game servers. Supports credit-based and subscription-based sessions, organization billing, dynamic game configuration, server pools and Master Server Toolkit integration.
@@ -20,7 +20,7 @@ Or add directly to `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.9"
+    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0"
   }
 }
 ```
@@ -253,7 +253,7 @@ The engine-free core (`Core/`, assembly `SplatterVault.Core`) has unit tests tha
 
 For checks in the Editor or on a device without a real game, the repository has a local API mock in `Tools~/sdk-mock` (Node 18+, no dependencies; fake test credentials only, it never calls SplatterVault; Unity does not import the folder). Start it with `node "Tools~/sdk-mock/server.mjs" --port 8787` and use `new SvPlayers(new SvPlayersOptions { GameId = 4242, BaseUrl = "http://127.0.0.1:8787/rest" })`; plain `http://` is accepted only for loopback hosts, so on an Android or Quest device forward the port first (`adb reverse tcp:8787 tcp:8787`). Its README lists the test game, the fake credentials, and the controls for faults and token expiry; `node "Tools~/sdk-mock/selftest.mjs"` checks the mock itself.
 
-**Not verified on devices yet** (this is a preview): a Meta Quest itself (the Android Keystore store there, and what its JNI calls cost on the main thread at start-up), the iOS Keychain plugin, Windows DPAPI, the Meta proof round trip, and DELETE requests with a JSON body on Android and iOS (now sent only when `RemoveEmailAsync` falls back on an older API). An IL2CPP Android build at Managed Stripping High (no `link.xml` copied, see [IL2CPP Builds](#il2cpp-builds-iosandroid-and-code-stripping)) was checked end to end on an Android emulator with Unity 2021.3 (and, before the latest fixes, 6000.0).
+**Not verified on devices yet** (as of 4.0.0): a Meta Quest itself (the Android Keystore store there, and what its JNI calls cost on the main thread at start-up), the iOS Keychain plugin, Windows DPAPI, the Meta proof round trip, and DELETE requests with a JSON body on Android and iOS (now sent only when `RemoveEmailAsync` falls back on an older API). An IL2CPP Android build at Managed Stripping High (no `link.xml` copied, see [IL2CPP Builds](#il2cpp-builds-iosandroid-and-code-stripping)) was checked end to end on an Android emulator with Unity 2021.3 (and, before the latest fixes, 6000.0).
 
 ## Quick Start (servers and tools)
 

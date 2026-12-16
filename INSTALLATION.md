@@ -8,7 +8,9 @@
 2. Go to Window → Package Manager
 3. Click the `+` button
 4. Select "Add package from git URL"
-5. Enter: `https://github.com/splattervault/unity-sdk.git#v4.0.0-preview.9`
+5. Enter: `https://github.com/splattervault/unity-sdk.git#v4.0.0`
+
+`main` now carries the 4.x line, so the URL without a `#` tag also gives 4.x; pin a tag for repeatable builds. If you install from OpenUPM, the package there updates from release tags.
 
 The Package Manager also installs the SDK's one dependency, Newtonsoft Json (`com.unity.nuget.newtonsoft-json`).
 

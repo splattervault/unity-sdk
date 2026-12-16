@@ -5,6 +5,61 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] - 2026-12-16
+
+First stable 4.0 release. It contains everything from 4.0.0-preview.1 through 4.0.0-preview.9 (see those entries below); nothing else changed. Install with `https://github.com/splattervault/unity-sdk.git#v4.0.0`; the `main` branch now carries the 4.x line.
+
+### Upgrading from 3.x
+
+Game clients that never call the player services (`SvPlayers`) need only the first two groups below. Details are in the linked preview entries.
+
+**Compile guards and defines**
+- The six player-server methods (`StartPlayerConnectAsync`, `ExchangePlayerConnectAsync`, `GetPlayerConnectionAsync`, `StartPlayerServerAsync`, `ListPlayerServersAsync`, `StopPlayerServerAsync`) compile only under `UNITY_SERVER`, `UNITY_EDITOR` or the define `SPLATTERVAULT_STUDIO`. Move those calls to a server or backend, or add the define. The guard shows only when the player is built: the Editor compiles the call fine ([preview.9](#400-preview9---2026-12-14)).
+- Platform sign-in sample code compiles only with `SV_META_PLATFORM`, or `STEAMWORKS_NET` / `SV_STEAMWORKS` ([preview.1](#400-preview1---2026-11-15)).
+
+**Key placement and environment variable name**
+- The API key belongs on an always-on server, your own backend or editor tools: never on a match room or in a game client. Use one least-privilege key per purpose ([preview.9](#400-preview9---2026-12-14)).
+- Read the key from `SPLATTERVAULT_API_KEY`. Do not use `SV_*` names: always-on servers refuse them and reserve `SV_API_KEY`, and container hosts drop them. Re-imported samples read `SPLATTERVAULT_API_KEY`, so set it where they run.
+- `new SplatterVaultClient(...)` now throws `ArgumentException` for a key with a line break, tab, other control character or non-ASCII character (before, every call failed).
+
+**Removed, renamed or obsolete APIs**
+- `GameSession.GetServerPort()` is obsolete (a warning) and now returns `GetJoinPort() ?? 8100`. Use `GetJoinPort()` and handle null ([preview.2](#400-preview2---2026-11-16)).
+- `MSTServerInfo.port` is now `int?` (null while the port is unknown, was 8100), and `MSTServerInfo.GetConnectionAddress()` / `GetConnectionString()` return null until the host and port are known. Add null handling.
+- `Tests~/SplatterVault.Tests` (the old integration harness) is deprecated and is to be deleted; use `Tests~/SplatterVault.Core.Tests` ([preview.9](#400-preview9---2026-12-14)).
+
+**Errors and exceptions**
+- A refused request throws `SvApiException` (a subclass of `Exception`) instead of a plain `Exception`; `catch (Exception)` still works, `Status` and `ErrorCode` are new ([preview.8](#400-preview8---2026-12-13)).
+- A redirect throws `SvApiException` `redirect_not_followed` and a 2xx that is not JSON throws `invalid_response` (was `JsonReaderException`). Redirects are never followed now (3xx is an error), so the API key is never sent elsewhere ([preview.1](#400-preview1---2026-11-15), [preview.9](#400-preview9---2026-12-14)).
+- Network failures carry `ErrorCode` `network_error` or `timeout`; a change answered with no answer, 500, 502, 504 or a non-JSON 2xx sets `IsOutcomeUnknown`. Do not blindly repeat those writes; read state first.
+- Error text for non-JSON error answers is `"API Error: HTTP <status>"`, and the rate limiter's answer gives `ErrorCode` null with its sentence as the message; a platform ban has `ErrorCode` `banned`. Update any code that matches on message text.
+- Null requests to `CreateCreditSessionAsync` / `CreateSubscriptionSessionAsync` throw `ArgumentNullException`; `GetConfigurableArgsAsync` refuses an empty, `"."` or `".."` game key (`ArgumentException`).
+
+**Timeouts and retries**
+- Every call now has a timeout: 30 s, and 60 s for create, stop, claim and player-server start/stop. It throws `SvApiException` `timeout`. Raise `SvClientOptions.Timeout` if you need longer.
+- Reads are retried (up to 3 sends, pauses 0.5 s doubling to 8 s; `Retry-After` up to 10 s honoured); writes are not. `WaitForServerReady` / `CreateAndWaitForMSTServer` reads now follow the same rules, so a lasting outage throws sooner and one read can overshoot `maxWaitSeconds` by up to about 95 s. `WaitUntilReadyAsync` is the documented way to wait ([preview.9](#400-preview9---2026-12-14)).
+
+**Join port (`GetJoinPort`)**
+- Players join on `GetJoinHost()` / `GetJoinPort()` (from `GameSession.connection`), not `slaveIp` / `slavePort`: for a fixed-port game (Minecraft, Valheim) `slavePort` is not the port players use. `GetJoinPort()` is null until the port is known; read the session again a little later ([preview.2](#400-preview2---2026-11-16)).
+- For browser players use the new `connection.url` (`GetBrowserUrl()`), which needs a TCP or Both join port ([preview.3](#400-preview3---2026-12-06)).
+
+**Source-compatibility exceptions**
+- A method group converted to an old delegate type (such as `Func<int, Action<GameSession>, Action<string>, Task<GameSession>> get = client.GetSessionAsync;`) no longer compiles: use a lambda. A `default` literal where a new overload also fits (such as `GetSessionAsync(id, default)`) is ambiguous: pass an explicit typed argument (`onSuccess: null`).
+- Every public method gained a trailing `CancellationToken`: ordinary calls compile unchanged, but a precompiled plugin built against 3.x must be recompiled ([preview.9](#400-preview9---2026-12-14)).
+
+**Other behaviour changes**
+- Legacy calls serialize with their own settings: a game-wide `JsonConvert.DefaultSettings` (naming strategy, converters, `TypeNameHandling`) no longer affects them.
+- Empty `serverName`, `mode`, `matchSize`, `streamUrl` and an empty `shareTargets` are no longer sent; creating a session no longer writes the organization id into your request object.
+- The options constructor's `BaseUrl` refuses a user name, password, query or fragment.
+- WebGL builds cannot call the API: each call fails at once with `network_error`. The player services throw `PlatformNotSupportedException` on WebGL.
+- IL2CPP: nothing to copy; the package hands its `link.xml` to the linker. Remove your own copy if you had made one ([preview.1](#400-preview1---2026-11-15)).
+- Region enums gained values (`VSAO`, `VMEX`, `VSCL`, appended; saved values unchanged); a session's `region` can be an area such as `us-east` ([preview.3](#400-preview3---2026-12-06), [preview.6](#400-preview6---2026-12-09)).
+
+### Known limits
+- Mirror SimpleWebTransport and FishNet Bayou cannot serve the platform's EC (P-256) certificates on Unity's Mono, so they cannot be used for browser TLS.
+- Native Unity Transport clients cannot verify IP-only certificates (`AuthenticationFailure`): native clients should join over UDP or plain, not `wss://`.
+- Netcode for GameObjects and IL2CPP server builds are not tested with browser TLS.
+- WebGL builds cannot call the API (the API is for servers and tools); hand WebGL clients their address from your backend.
+
 ## [4.0.0-preview.9] - 2026-12-14
 
 **Parity with the Node SDK 0.8.0.** The server and tools client now has the same calls, sender, retries, errors, studio services and helpers as the Node SDK. Existing calls keep their names, defaults and results; the behavior changes are listed below. Studio calls need an organization key and belong on an always-on server, your own backend or editor tools, never on a match room or in a game client.
