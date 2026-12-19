@@ -26,15 +26,19 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: 8.0.x
+          # 8 for the Core tests; 9 for the Unity Matchmaker module, which targets net9.0 like Unity's own modules.
+          dotnet-version: |
+            8.0.x
+            9.0.x
       - name: dotnet test
         working-directory: Tests~/SplatterVault.Core.Tests
         run: dotnet test --nologo
-      # The Unity Matchmaker Cloud Code module targets net9.0 like Unity's own modules; its tests run here on .NET 8
-      # (-rp passes the framework to the implicit restore too). Unit tests: a fake HTTP handler only, no network.
+      # The Unity Matchmaker Cloud Code module and its tests target net9.0 like Unity's own modules, and run on it here.
+      # (Locally on an older SDK: dotnet test -p:TargetFramework=net8.0 -rp:TargetFramework=net8.0.) Unit tests: a
+      # fake HTTP handler only, no network.
       - name: Unity Matchmaker module tests
         working-directory: Integrations~/UnityMatchmaker/tests/SplatterVaultAllocatorTests
-        run: dotnet test --nologo -p:TargetFramework=net8.0 -rp:TargetFramework=net8.0 --filter "TestCategory!=E2E"
+        run: dotnet test --nologo --filter "TestCategory!=E2E"
       # End-to-end: the real allocator over real HTTP to the local API mock (Tools~/sdk-mock/server.mjs), which the
       # tests start themselves on 127.0.0.1 and stop. SV_E2E_REQUIRED=1 fails (not skips) them when node is missing.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -44,7 +48,7 @@ jobs:
         working-directory: Integrations~/UnityMatchmaker/tests/SplatterVaultAllocatorTests
         env:
           SV_E2E_REQUIRED: "1"
-        run: dotnet test --nologo -p:TargetFramework=net8.0 -rp:TargetFramework=net8.0 --filter TestCategory=E2E
+        run: dotnet test --nologo --filter TestCategory=E2E
 
   mock-selftest:
     name: API mock self-test
