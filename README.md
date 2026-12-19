@@ -1,6 +1,6 @@
 # SplatterVault Unity SDK
 
-Official Unity SDK for the SplatterVault platform. **Current version: 4.0.0** (stable). The `main` branch carries the 4.x line; pin a release tag such as `#v4.0.0` when you install from git. Two parts:
+Official Unity SDK for the SplatterVault platform. **Current version: 4.1.0** (stable). The `main` branch carries the 4.x line; pin a release tag such as `#v4.1.0` when you install from git. Two parts:
 
 - **Game clients** (`SvPlayers`, SDK 4.0): sign players in (Meta Quest, Steam, Xsolla, PlayFab, Supabase, Sign in with SplatterVault, SplatterVault email accounts, guests), keep their saves and settings (player data), and run your store (currencies, catalog, inventory, purchases). No API key: see [Players: sign-in, data and store](#players-sign-in-data-and-store).
 - **Servers and tools** (`SplatterVaultClient`, with an API key): create and manage dedicated game servers. Supports credit-based and subscription-based sessions, organization billing, dynamic game configuration, server pools and Master Server Toolkit integration.
@@ -20,7 +20,7 @@ Or add directly to `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.0.0"
+    "com.splattervault.sdk": "https://github.com/splattervault/unity-sdk.git#v4.1.0"
   }
 }
 ```

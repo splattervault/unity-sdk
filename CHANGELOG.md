@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-19
+
+The Unity Matchmaker module ran end to end against a real Unity Matchmaker queue (Cloud Code hosting) before this release.
+
 ### Added
 - Unity Matchmaker integration: `Integrations~/UnityMatchmaker`, a Cloud Code module (`SplatterVaultAllocator`) written in the format of Unity's matchmaker-hosting-providers repository, with its NUnit tests. Unity Matchmaker (your own UGS matchmaker) asks SplatterVault for a server for each match. Guide: [UNITY_MATCHMAKER_INTEGRATION.md](UNITY_MATCHMAKER_INTEGRATION.md). The module needs nothing in `Runtime/` or `Core/`, and Unity does not import the folder.
   - **Allocate** starts a credit session. The area comes from the QoS region, then the pool, then a default (map keys ignore case). Up to 32 player IPs come from ticket `CustomData`, repeats kept. A match without player IPs logs that SplatterVault places it from Cloud Code's own address.
