@@ -577,6 +577,43 @@ namespace SplatterVault
         }
 
         /// <summary>
+        /// Delete a session that has not started yet: status Pending (its server is still starting) or Scheduled, of any
+        /// type (credit or subscription). Use it to clean up a session you no longer need before it is Active: the stop
+        /// calls refuse a session that is not Active with 400 ("Can only stop active sessions"). The session ends Not
+        /// Active and SplatterVault releases its server; nothing ran for a Scheduled session. For a Scheduled session,
+        /// <see cref="CancelSessionScheduleAsync"/> (or <see cref="CancelCreditSessionScheduleAsync"/> /
+        /// <see cref="CancelSubscriptionSessionScheduleAsync"/>) is the alternative.
+        /// DELETE /subscriptions/sessions/{sessionId} (sessions.deletePending), whatever the session's type.
+        /// </summary>
+        /// <remarks>
+        /// Fails with 400 ("Can only delete pending or scheduled sessions") when the session is no longer Pending or
+        /// Scheduled: read it (<c>GetSessionAsync</c>) to see why. Active: stop it instead. Not Active: it already
+        /// ended (for example an earlier delete whose answer was lost). 403 when the caller may not stop it (an
+        /// organization key needs Stop own sessions, <c>org:stop_own_sessions</c>, for its own sessions, or Stop sessions,
+        /// <c>org:stop_sessions</c>) and 404 for an unknown id.
+        /// Never sent again by the client: after an unknown outcome <see cref="SvApiException.IsOutcomeUnknown"/> is true.
+        /// </remarks>
+        public async Task<DeleteSessionResult> DeletePendingSessionAsync(
+            int sessionId,
+            Action<DeleteSessionResult> onSuccess = null,
+            Action<string> onError = null,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                JToken answer = await SendAsync("sessions.deletePending", At("sessionId", sessionId), cancellationToken);
+                DeleteSessionResult result = Read<DeleteSessionResult>(answer);
+                onSuccess?.Invoke(result);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                onError?.Invoke(ex.Message);
+                throw;
+            }
+        }
+
+        /// <summary>
         /// Update the friendly name of a credit-based session
         /// </summary>
         public async Task<GameSession> UpdateCreditSessionFriendlyNameAsync(

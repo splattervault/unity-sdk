@@ -104,9 +104,9 @@ namespace SplatterVault.Core.Tests
         }
 
         [TestMethod]
-        public void TableHas59Operations()
+        public void TableHas60Operations()
         {
-            Assert.AreEqual(59, SvServerOperations.All.Count);
+            Assert.AreEqual(60, SvServerOperations.All.Count);
         }
 
         [TestMethod]

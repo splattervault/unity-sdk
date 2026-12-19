@@ -315,6 +315,34 @@ namespace SplatterVault.Core.Tests
         }
 
         [TestMethod]
+        public async Task SessionsDeletePending()
+        {
+            var rig = new Rig().Answer(new JObject { ["message"] = "Session deleted and droplet destroyed", ["session"] = Session(status: "Not Active") });
+            DeleteSessionResult called = null;
+            var result = await rig.Client.DeletePendingSessionAsync(4211, r => called = r);
+            // A DELETE with no body, on the /subscriptions path whatever the session's type.
+            AssertSent(rig, "DELETE", "/subscriptions/sessions/4211", OrgKey);
+            Assert.AreEqual("Session deleted and droplet destroyed", result.message);
+            Assert.AreEqual(4211, result.session.id);
+            Assert.AreEqual("Not Active", result.session.status);
+            Assert.AreSame(result, called);
+
+            // A session already Active: the platform's 400, sent once, onError told.
+            var active = new Rig().Answers(Http.Json(400, new JObject
+            {
+                ["name"] = "BAD_REQUEST", ["message"] = "Can only delete pending or scheduled sessions", ["status"] = 400
+            }));
+            string reported = null;
+            var error = await Fails(active.Client.DeletePendingSessionAsync(4211, onError: m => reported = m));
+            Assert.AreEqual(400, error.Status);
+            Assert.AreEqual("sessions.deletePending", error.OperationId);
+            Assert.AreEqual("API Error: BAD_REQUEST: Can only delete pending or scheduled sessions", error.Message);
+            Assert.AreEqual("BAD_REQUEST", error.ErrorName);
+            Assert.AreEqual(error.Message, reported);
+            Assert.AreEqual(1, active.Sent.Count);
+        }
+
+        [TestMethod]
         public async Task SessionsRenameCredit()
         {
             var rig = new Rig().Answer(Session());
@@ -673,6 +701,7 @@ namespace SplatterVault.Core.Tests
                 ("sessions.renameSubscription", OrgKey, c => c.UpdateSubscriptionSessionFriendlyNameAsync(1, "n")),
                 ("sessions.rescheduleSubscription", OrgKey, c => c.UpdateSubscriptionSessionScheduleAsync(1, DateTime.UtcNow)),
                 ("sessions.cancelScheduledSubscription", OrgKey, c => c.CancelSubscriptionSessionScheduleAsync(1)),
+                ("sessions.deletePending", OrgKey, c => c.DeletePendingSessionAsync(1)),
                 ("sessions.listMine", PersonalKey, c => c.GetMySessionsAsync()),
                 ("sessions.get", OrgKey, c => c.GetSessionAsync(1)),
                 ("games.getConfigurableArgs", OrgKey, c => c.GetConfigurableArgsAsync("g")),
@@ -694,7 +723,7 @@ namespace SplatterVault.Core.Tests
                 ("playerServers.list", OrgKey, c => c.ListPlayerServersAsync(Player, 42)),
                 ("playerServers.stop", OrgKey, c => c.StopPlayerServerAsync(Player, 9))
             };
-            Assert.AreEqual(32, calls.Select(c => c.Op).Distinct().Count());
+            Assert.AreEqual(33, calls.Select(c => c.Op).Distinct().Count());
 
             foreach (var (op, key, call) in calls)
             {
@@ -951,6 +980,45 @@ namespace SplatterVault.Core.Tests
             Assert.AreEqual(TimeSpan.FromSeconds(90), longer.Sent[0].Timeout);
         }
 
+        [TestMethod]
+        public async Task DeletePendingIsSlowLikeStop()
+        {
+            // At least 60 s (the Slow class, like the stop calls), never less; a longer client timeout still wins.
+            var rig = new Rig().Answer(new JObject { ["message"] = "Session deleted and droplet destroyed", ["session"] = Session(status: "Not Active") });
+            await rig.Client.DeletePendingSessionAsync(1);
+            await rig.Client.StopCreditSessionAsync(1);
+            Assert.AreEqual(TimeSpan.FromSeconds(60), rig.Sent[0].Timeout);
+            Assert.AreEqual(rig.Sent[1].Timeout, rig.Sent[0].Timeout);
+            Assert.AreEqual(60000, SvServerOperations.Get("sessions.deletePending").TimeoutMs);
+
+            var longer = new Rig(tweak: o => o.Timeout = TimeSpan.FromSeconds(90)).Answer(new JObject { ["session"] = Session(status: "Not Active") });
+            await longer.Client.DeletePendingSessionAsync(1);
+            Assert.AreEqual(TimeSpan.FromSeconds(90), longer.Sent[0].Timeout);
+        }
+
+        [TestMethod]
+        public async Task ServerSizeReadsTheOrganizationRateFields()
+        {
+            // An organization pays: the billed rate after its discount, the list rate and the discount.
+            var orgPaid = Session(status: "Active");
+            orgPaid["serverSize"] = new JObject
+            {
+                ["id"] = 4, ["friendlyName"] = "Small", ["creditsPerMinute"] = 0.0201, ["listCreditsPerMinute"] = 0.0223, ["discountPercent"] = 10
+            };
+            var size = (await new Rig().Answer(orgPaid).Client.GetSessionAsync(4211)).serverSize;
+            Assert.AreEqual(0.0201f, size.creditsPerMinute);
+            Assert.AreEqual(0.0223f, size.listCreditsPerMinute);
+            Assert.AreEqual(10f, size.discountPercent);
+
+            // A person pays: neither field is sent.
+            var personal = Session(status: "Active");
+            personal["serverSize"] = new JObject { ["id"] = 4, ["friendlyName"] = "Small", ["creditsPerMinute"] = 0.0223 };
+            var plain = (await new Rig().Answer(personal).Client.GetSessionAsync(4211)).serverSize;
+            Assert.AreEqual(0.0223f, plain.creditsPerMinute);
+            Assert.IsNull(plain.listCreditsPerMinute);
+            Assert.IsNull(plain.discountPercent);
+        }
+
         // ── Errors, retries, cancellation ─────────────────────────────────────────────────────────────────────────────────
 
         [TestMethod]
@@ -1119,6 +1187,7 @@ namespace SplatterVault.Core.Tests
             {
                 c => c.CreateSubscriptionSessionAsync(new CreateSessionRequest { gameKey = "g" }),
                 c => c.StopCreditSessionAsync(1),
+                c => c.DeletePendingSessionAsync(1),
                 c => c.ClaimPoolServerAsync(1),
                 c => c.StartPlayerServerAsync(Player, 42, 7)
             })
@@ -1189,6 +1258,7 @@ namespace SplatterVault.Core.Tests
                 any.Client.StopCreditSessionAsync(1, cancellationToken: token),
                 any.Client.StopSubscriptionSessionAsync(1, cancellationToken: token),
                 any.Client.StopSessionAsync(new GameSession { id = 1 }, cancellationToken: token),
+                any.Client.DeletePendingSessionAsync(1, cancellationToken: token),
                 any.Client.UpdateCreditSessionFriendlyNameAsync(1, "n", cancellationToken: token),
                 any.Client.UpdateSubscriptionSessionFriendlyNameAsync(1, "n", cancellationToken: token),
                 any.Client.UpdateSessionFriendlyNameAsync(new GameSession { id = 1 }, "n", cancellationToken: token),

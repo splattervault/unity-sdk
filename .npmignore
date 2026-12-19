@@ -14,6 +14,12 @@
 # The Core unit test project (in Tests~, which Unity does not import) stays in.
 !Tests~/**/*.csproj
 *.sln
+# The Unity Matchmaker module (Integrations~, never imported by Unity) ships whole, so it deploys from the package
+# cache too: its project and solution files stay in. Its build output (bin/, obj/, publish/, *.ccm) stays out.
+!Integrations~/**/*.csproj
+!Integrations~/**/*.sln
+Integrations~/**/publish/
+*.ccm
 *.suo
 *.user
 *.pidb

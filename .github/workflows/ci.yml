@@ -1,9 +1,10 @@
 name: CI
 
 # Offline checks that need no Unity: the unit tests of the engine-free core (Tests~/SplatterVault.Core.Tests compiles
-# the real Core/ sources against a fake transport, with NuGet packages only) and the self-test of the local API mock in
-# Tools~/sdk-mock. No SplatterVault server is ever called. The Unity-side code (Runtime/, Editor/, samples) is built
-# inside a Unity project and is not covered here.
+# the real Core/ sources against a fake transport, with NuGet packages only), the tests of the Unity Matchmaker Cloud Code
+# module (Integrations~/UnityMatchmaker, unit tests and end-to-end tests against the local API mock) and the self-test of
+# the local API mock in Tools~/sdk-mock. No SplatterVault server is ever called. The Unity-side code (Runtime/, Editor/, samples) is built inside a Unity project and is not
+# covered here.
 #
 # Actions are pinned by commit SHA (the tag in the comment); update both together.
 
@@ -29,6 +30,21 @@ jobs:
       - name: dotnet test
         working-directory: Tests~/SplatterVault.Core.Tests
         run: dotnet test --nologo
+      # The Unity Matchmaker Cloud Code module targets net9.0 like Unity's own modules; its tests run here on .NET 8
+      # (-rp passes the framework to the implicit restore too). Unit tests: a fake HTTP handler only, no network.
+      - name: Unity Matchmaker module tests
+        working-directory: Integrations~/UnityMatchmaker/tests/SplatterVaultAllocatorTests
+        run: dotnet test --nologo -p:TargetFramework=net8.0 -rp:TargetFramework=net8.0 --filter "TestCategory!=E2E"
+      # End-to-end: the real allocator over real HTTP to the local API mock (Tools~/sdk-mock/server.mjs), which the
+      # tests start themselves on 127.0.0.1 and stop. SV_E2E_REQUIRED=1 fails (not skips) them when node is missing.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Unity Matchmaker module end-to-end tests (local API mock)
+        working-directory: Integrations~/UnityMatchmaker/tests/SplatterVaultAllocatorTests
+        env:
+          SV_E2E_REQUIRED: "1"
+        run: dotnet test --nologo -p:TargetFramework=net8.0 -rp:TargetFramework=net8.0 --filter TestCategory=E2E
 
   mock-selftest:
     name: API mock self-test

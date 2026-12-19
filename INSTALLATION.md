@@ -141,6 +141,7 @@ unity-sdk/
 ├── INSTALLATION.md                    # This file
 ├── CHANGELOG.md                       # Version history
 ├── MST_INTEGRATION.md                 # Master Server Toolkit guide
+├── UNITY_MATCHMAKER_INTEGRATION.md    # Unity Matchmaker guide (Cloud Code module)
 ├── package.json                       # Unity Package Manager manifest
 ├── Core/                              # SplatterVault.Core: player sign-in, data, store (no UnityEngine)
 ├── Runtime/
@@ -157,6 +158,7 @@ unity-sdk/
 │   ├── PlayerAccounts/, PlayerData/, Store/, PlatformSignIn/   # game client samples
 │   ├── BasicExamples/                 # SimpleSessionManager, TournamentManager
 │   └── MSTIntegration/                # SplatterVaultMSTSpawner
+├── Integrations~/UnityMatchmaker/     # Cloud Code module for Unity Matchmaker + its tests (never imported)
 ├── Tests~/SplatterVault.Core.Tests/   # dotnet test of Core (no Unity, no server)
 └── Tools~/sdk-mock/                   # local API mock for Editor/device checks (never imported; not in the registry package)
 ```

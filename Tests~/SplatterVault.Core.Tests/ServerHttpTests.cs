@@ -264,7 +264,7 @@ namespace SplatterVault.Core.Tests
             // Node's list: create, stop, rename, claim, sign in, erase, the Meta purchase check.
             foreach (var id in new[]
                      {
-                         "sessions.createCredit", "sessions.stopCredit", "sessions.createSubscription", "sessions.renameCredit",
+                         "sessions.createCredit", "sessions.stopCredit", "sessions.deletePending", "sessions.createSubscription", "sessions.renameCredit",
                          "serverPools.claim", "playerAuth.studio.signIn", "playerAuth.studio.erasePlayer", "store.studio.syncMetaPurchases"
                      })
                 Assert.IsTrue(never.Any(o => o.Id == id), id);

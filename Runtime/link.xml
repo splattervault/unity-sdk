@@ -37,6 +37,7 @@
     <type fullname="SplatterVault.AutoBuyPack" preserve="all" />
     <type fullname="SplatterVault.OrgSubscriptionInfo" preserve="all" />
     <type fullname="SplatterVault.CancelScheduleResult" preserve="all" />
+    <type fullname="SplatterVault.DeleteSessionResult" preserve="all" />
     <type fullname="SplatterVault.ClaimPoolServerRequest" preserve="all" />
     <type fullname="SplatterVault.PoolClaimShareTargets" preserve="all" />
     <type fullname="SplatterVault.ListSessionsQuery" preserve="all" />

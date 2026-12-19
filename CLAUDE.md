@@ -26,7 +26,7 @@ Runtime/                           — SplatterVault.Runtime assembly (reference
 ├── SplatterVaultClient.cs         — Server/tools API client (API key; all v3 HTTP methods)
 ├── SplatterVaultClient.Unity.cs   — Unity-only half of the client (default UnityWebRequest transport, WebGL refusal)
 ├── Models.cs                      — v3 request/response models
-├── Server/                        — engine-free server/tools layer: SvServerOperations (the 59-operation table, Node's retry modes), SvServerHttp (the sender: key header, retries, timeouts, errors), SvClientOptions, SessionWait (WaitUntilReadyAsync), Studio{Players,Data,Store}Client (compiled only under UNITY_SERVER || UNITY_EDITOR || SPLATTERVAULT_STUDIO; their request/answer models are unguarded and exist in every build)
+├── Server/                        — engine-free server/tools layer: SvServerOperations (the 60-operation table, Node's retry modes), SvServerHttp (the sender: key header, retries, timeouts, errors), SvClientOptions, SessionWait (WaitUntilReadyAsync), Studio{Players,Data,Store}Client (compiled only under UNITY_SERVER || UNITY_EDITOR || SPLATTERVAULT_STUDIO; their request/answer models are unguarded and exist in every build)
 ├── GameServer/                    — SessionEnvironment, GameServerTls (PEM cert/key from SV_TLS_CERT_FILE / SV_TLS_KEY_FILE, DER pair check that works on Unity's Mono), GameServerTlsWatcher
 ├── Tokens/                        — PlayerTokenVerifier (offline Ed25519 in plain C#, JWKS cache), VerifyPlayerTokenAsync's engine
 ├── MSTExtensions.cs               — Master Server Toolkit integration
@@ -41,8 +41,9 @@ Samples~/
 ├── PlayerAccounts/, PlayerData/, Store/, PlatformSignIn/ — game client samples (no API key; Meta/Steam behind SV_META_PLATFORM / STEAMWORKS_NET)
 ├── BasicExamples/, MSTIntegration/ — server/tools code only: #if UNITY_SERVER || UNITY_EDITOR, key from SPLATTERVAULT_API_KEY
 Tests~/                            — Unity skips folders ending in ~ (no .meta files needed, nothing imported)
-├── SplatterVault.Core.Tests/      — dotnet test (MSTest), 598 tests: the real Core sources plus Runtime/Models.cs, Runtime/Server, Runtime/GameServer and Runtime/Tokens (engine-free) with a fake transport; per-operation call tests, a contract test against Tools~/sdk-mock/studio-api.json, a check that every model is in Runtime/link.xml; never talks to a server
+├── SplatterVault.Core.Tests/      — dotnet test (MSTest), 601 tests: the real Core sources plus Runtime/Models.cs, Runtime/Server, Runtime/GameServer and Runtime/Tokens (engine-free) with a fake transport; per-operation call tests, a contract test against Tools~/sdk-mock/studio-api.json, a check that every model is in Runtime/link.xml; never talks to a server
 ├── SplatterVault.Tests/           — DEPRECATED, to be deleted (owner): the old .NET 8 harness with its own stale copy of the client; do not run it or add to it
+Integrations~/UnityMatchmaker/     — Unity Matchmaker Cloud Code module in Unity's matchmaker-hosting-providers layout (modules/SplatterVaultAllocator: ModuleConfig + IMatchmakerAllocator, plain HttpClient, net9.0; tests/SplatterVaultAllocatorTests: NUnit + Moq, fake handler). Self-contained: never links SDK sources. Test locally on .NET 8: `dotnet test -p:TargetFramework=net8.0 -rp:TargetFramework=net8.0`. Guide: UNITY_MATCHMAKER_INTEGRATION.md
 .npmignore                         — keeps repo-only files without a .meta (CLAUDE.md, .gitignore) out of the registry package (npm pack, as OpenUPM builds it); add any new top-level file without a .meta here, and repeat .gitignore rules here (npm skips .gitignore once .npmignore exists)
 ```
 

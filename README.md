@@ -865,6 +865,17 @@ Debug.Log($"Billed: {result.totalCost} credits for {result.totalHours} hours");
 await client.StopSessionAsync(session);
 ```
 
+A stop works only on an Active session: one still starting (`Pending`) or not started yet (`Scheduled`) is refused with 400 "Can only stop active sessions". Delete it instead:
+
+```csharp
+// Pending or Scheduled only, credit or subscription: it ends Not Active and SplatterVault
+// releases its server (nothing ran for a Scheduled session).
+DeleteSessionResult deleted = await client.DeletePendingSessionAsync(session.id);
+Debug.Log($"{deleted.message} ({deleted.session.status})");
+```
+
+`DeletePendingSessionAsync` sends `DELETE /subscriptions/sessions/{sessionId}` for every session type. For a Scheduled session, `CancelSessionScheduleAsync(session)` (or `CancelCreditSessionScheduleAsync` / `CancelSubscriptionSessionScheduleAsync`) is the alternative. It fails with 400 ("Can only delete pending or scheduled sessions") once the session is no longer Pending or Scheduled: read it with `GetSessionAsync(sessionId)`. Active: stop it instead. Not Active: it already ended (for example an earlier delete whose answer was lost). It fails with 403 when the caller may not stop it and 404 for an unknown id. An organization key needs **Stop own sessions** (`org:stop_own_sessions`, its own sessions) or **Stop sessions** (`org:stop_sessions`).
+
 ### Step 7: Check Your Balance
 
 ```csharp
@@ -1034,6 +1045,18 @@ MSTServerInfo serverInfo = await client.CreateAndWaitForMSTServer(request,
 
 The **MST Spawner** sample (`SplatterVaultMSTSpawner`) wraps this, and can claim warm pool servers first. See [MST_INTEGRATION.md](MST_INTEGRATION.md).
 
+### Unity Matchmaker
+
+Unity Matchmaker (your own UGS matchmaker) asks SplatterVault for a server for each match. The SDK includes a Cloud Code module for it, `SplatterVaultAllocator` (in `Integrations~/UnityMatchmaker`, written in the same format as the hosting modules in Unity's matchmaker-hosting-providers repository): Matchmaker calls it to start a server for each match, and it hands back the address once your game server says it is ready.
+
+- Your organization API key lives only in your UGS Secret Manager (`SPLATTERVAULT_API_KEY`), never in a game build. The key needs only **Create sessions** and **Stop own sessions only**.
+- Your game needs a **Ready Pattern**: the module hands out a server only after your game says it is ready, so without one every allocation times out. If it uses room ports, launch it with `{{port}}` (or `{{slavePort}}`) on the Arguments tab and listen on that port.
+- Copy the `UnityMatchmaker` folder out of the package cache (it is read-only), set your game key and default area in the module's `ModuleConfig`, and run `ugs deploy modules/SplatterVaultAllocator` from the folder that contains `modules`. Then set the pool's hosting to **Hosting via Cloud Code** with `Matchmaker_AllocateServer` and `Matchmaker_PollAllocation`, and keep the pool's ticket `timeoutSeconds` at least `MaxAllocationSeconds`.
+- Send each player's public IP in ticket `CustomData` (`player_ip`): without it, SplatterVault places a server inside an area from Cloud Code's own address.
+- For Multiplayer Services 2.1+ clients, the game server creates the match session before it prints its ready line.
+
+See [UNITY_MATCHMAKER_INTEGRATION.md](UNITY_MATCHMAKER_INTEGRATION.md).
+
 ## API Reference
 
 ### SplatterVaultClient
@@ -1073,6 +1096,7 @@ new SplatterVaultClient(string apiKey, SvClientOptions options, int? organizatio
 | `StopCreditSessionAsync(sessionId)` | `StopSessionResult` | Stop credit session (returns billing) |
 | `StopSubscriptionSessionAsync(sessionId)` | `GameSession` | Stop subscription session |
 | `StopSessionAsync(session)` | `StopSessionResult` | Auto-routes by serverType |
+| `DeletePendingSessionAsync(sessionId)` | `DeleteSessionResult` | Delete a session that has not started (Pending or Scheduled, any type); stop refuses those |
 | `UpdateSessionFriendlyNameAsync(session, name)` | `GameSession` | Rename a session |
 | `UpdateSessionScheduleAsync(session, start, end)` | `GameSession` | Update schedule times |
 | `CancelSessionScheduleAsync(session)` | `GameSession` | Cancel scheduled session |
@@ -1156,7 +1180,7 @@ Extension methods in `SplatterVault.MST`:
 | `slavePort` | `int?` | The room port the server gave this session (8100 and up). Players join on it only for games launched with `{{slavePort}}` or `{{port}}`: use `GetJoinPort()` |
 | `connection` | `SessionConnectionInfo` | How players join: `host`, `primaryPort` (the port players join on), `ports`, `code`, ..., and for browser games `url` (`wss://...`) and `tlsExpiresAt`. Null until the server has an address |
 | `serverType` | `string` | Credit or Subscription |
-| `serverSize` | `ServerSizeInfo` | Size details with creditsPerMinute |
+| `serverSize` | `ServerSizeInfo` | Size details: `creditsPerMinute` (the billed rate); for a server an organization pays for, also `listCreditsPerMinute` and `discountPercent` |
 | `friendlyName` | `string` | Display name |
 | `organizationId` | `int?` | Owning organization |
 | `stopReason` | `string` | Why the session ended, e.g. `"IDLE_TIMEOUT"`, `"AUTO_DESTROYED"`. Null while running |
@@ -1348,7 +1372,7 @@ await client.CreateCreditSessionAsync(request,
 );
 ```
 
-**Outcome unknown.** Creating, stopping and claiming a server (`CreateCreditSessionAsync`, `CreateSubscriptionSessionAsync`, `StopCreditSessionAsync`, `StopSubscriptionSessionAsync`, `StopSessionAsync`, `ClaimPoolServerAsync`), like renaming and rescheduling, are never sent again by the client. When one ends without a clear answer (a timeout, no answer, HTTP 500, 502 or 504, or a 2xx answer that is not JSON), `SvApiException.IsOutcomeUnknown` is true: the change may have been applied. Retrying a create or claim after a timeout can start a second server that is billed too; check your sessions first. A stop is safe to send again (stopping a stopped session answers 400).
+**Outcome unknown.** Creating, stopping, deleting and claiming a server (`CreateCreditSessionAsync`, `CreateSubscriptionSessionAsync`, `StopCreditSessionAsync`, `StopSubscriptionSessionAsync`, `StopSessionAsync`, `DeletePendingSessionAsync`, `ClaimPoolServerAsync`), like renaming and rescheduling, are never sent again by the client. When one ends without a clear answer (a timeout, no answer, HTTP 500, 502 or 504, or a 2xx answer that is not JSON), `SvApiException.IsOutcomeUnknown` is true: the change may have been applied. Retrying a create or claim after a timeout can start a second server that is billed too; check your sessions first. A stop is safe to send again (stopping a stopped session answers 400).
 
 **Common errors:**
 | Code | Meaning |

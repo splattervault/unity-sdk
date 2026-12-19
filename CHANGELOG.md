@@ -5,6 +5,22 @@ All notable changes to this package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Unity Matchmaker integration: `Integrations~/UnityMatchmaker`, a Cloud Code module (`SplatterVaultAllocator`) written in the format of Unity's matchmaker-hosting-providers repository, with its NUnit tests. Unity Matchmaker (your own UGS matchmaker) asks SplatterVault for a server for each match. Guide: [UNITY_MATCHMAKER_INTEGRATION.md](UNITY_MATCHMAKER_INTEGRATION.md). The module needs nothing in `Runtime/` or `Core/`, and Unity does not import the folder.
+  - **Allocate** starts a credit session. The area comes from the QoS region, then the pool, then a default (map keys ignore case). Up to 32 player IPs come from ticket `CustomData`, repeats kept. A match without player IPs logs that SplatterVault places it from Cloud Code's own address.
+  - **No second server for one match:** Allocate first looks for an open session it already started for the match (by name and game) and uses it. A create whose answer was lost (timeout, network error, 500/502/504, an unreadable answer) is never sent again: the module waits about a second and finds the session by name.
+  - **Refusals:** a create refused with 408, 429 or 503 is sent once more, after `Retry-After` when that fits.
+  - **Poll** hands out a server only when it is Active, its game said it is ready (`ready == true`, from its Ready Pattern), and it has a host and a port. The assignment is `IpPort(ip, port, { sessionId, host, url?, code?, password?, port_<id>... })`, with the server's IP when the host is a host name.
+  - **Clean-up:** past `MaxAllocationSeconds`, an Active session is stopped and a session still starting is deleted, best effort.
+  - **Limits:** all calls of one invocation share a 12-second budget, and the secret read gets at most 3 seconds.
+  - **Safety:** `ApiBaseUrl` must be https (http only for localhost). The API key is removed from any API text before it is cut, and never reaches a message or a log.
+  - **New settings:** `AllowReadyDeadlineFallback` (off), `PreferIpAddress` (on) and `RequireSecureUrl` (off, for browser games).
+  - **Key:** the organization API key stays in the UGS Secret Manager (`SPLATTERVAULT_API_KEY`) and needs only Create sessions and Stop own sessions.
+- `DeletePendingSessionAsync(sessionId)` (`DELETE /subscriptions/sessions/{sessionId}`, `sessions.deletePending`): deletes a session that has not started yet, status Pending or Scheduled, of any type (credit sessions included). The stop calls refuse such a session with 400 "Can only stop active sessions"; after this one the session ends Not Active and SplatterVault releases its server (nothing ran for a Scheduled session, for which `CancelSessionScheduleAsync` is the alternative). Returns the new `DeleteSessionResult` (`message`, `session`, kept by `link.xml`). Fails with 400 "Can only delete pending or scheduled sessions" once the session is no longer Pending or Scheduled (read it: Active, stop it; Not Active, it already ended, for example an earlier delete whose answer was lost), 403 and 404. An organization key needs Stop own sessions (`org:stop_own_sessions`, its own sessions) or Stop sessions (`org:stop_sessions`). Never sent again by the client, like a stop, and given at least 60 s like one: after an unknown outcome `SvApiException.IsOutcomeUnknown` is true. Not behind the studio compile guard, like the stop calls.
+- `ServerSizeInfo.listCreditsPerMinute` and `ServerSizeInfo.discountPercent` (`float?`): for a server an organization pays for, the size's rate before the organization's discount on the game and that discount in percent; null when no organization pays. `creditsPerMinute` stays the rate the payer is billed (after the discount).
+
 ## [4.0.0] - 2026-12-16
 
 First stable 4.0 release. It contains everything from 4.0.0-preview.1 through 4.0.0-preview.9 (see those entries below); nothing else changed. Install with `https://github.com/splattervault/unity-sdk.git#v4.0.0`; the `main` branch now carries the 4.x line.

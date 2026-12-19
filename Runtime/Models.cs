@@ -752,7 +752,21 @@ namespace SplatterVault
     {
         public int id;
         public string friendlyName;
+        /// <summary>
+        /// The rate the payer is billed, in credits per minute: for a server an organization pays for, after the
+        /// organization's discount on this game (<see cref="listCreditsPerMinute"/> is the rate before it).
+        /// </summary>
         public float creditsPerMinute;
+        /// <summary>
+        /// The size's rate before the paying organization's discount, in credits per minute. Sent only when an
+        /// organization pays for the server; null otherwise.
+        /// </summary>
+        public float? listCreditsPerMinute;
+        /// <summary>
+        /// The paying organization's discount on this game, in percent (0 when it has none). Sent only when an
+        /// organization pays for the server; null otherwise.
+        /// </summary>
+        public float? discountPercent;
     }
 
     /// <summary>
@@ -973,6 +987,19 @@ namespace SplatterVault
     public class CancelScheduleResult
     {
         public string message;
+        public GameSession session;
+    }
+
+    /// <summary>
+    /// Result of <see cref="SplatterVaultClient.DeletePendingSessionAsync"/> (DELETE /subscriptions/sessions/{sessionId}):
+    /// the deleted session, now Not Active.
+    /// </summary>
+    [Serializable]
+    public class DeleteSessionResult
+    {
+        /// <summary>A confirmation sentence.</summary>
+        public string message;
+        /// <summary>The deleted session.</summary>
         public GameSession session;
     }
 

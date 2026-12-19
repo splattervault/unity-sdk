@@ -1,0 +1,11 @@
+# Build outputs of the module and its tests (as in Unity's matchmaker-hosting-providers repo).
+bin/
+obj/
+publish/
+*.ccm
+
+# Test results and IDE files
+TestResults/
+*.user
+.vs/
+.idea/

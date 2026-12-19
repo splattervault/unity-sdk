@@ -99,6 +99,9 @@ namespace SplatterVault
             Add(list, "sessions.renameSubscription", "PUT", "/subscriptions/sessions/{sessionId}/friendly-name", SvRetryMode.Never);
             Add(list, "sessions.rescheduleSubscription", "PUT", "/subscriptions/sessions/{sessionId}/schedule", SvRetryMode.Never);
             Add(list, "sessions.cancelScheduledSubscription", "POST", "/subscriptions/sessions/{sessionId}/cancel-schedule", SvRetryMode.Never);
+            // "Deletes a session that has not started yet" (Pending or Scheduled, any session type): it removes the server,
+            // so a resend after an unknown outcome is left to the caller, as for stop.
+            Add(list, "sessions.deletePending", "DELETE", "/subscriptions/sessions/{sessionId}", SvRetryMode.Never, timeoutMs: Slow);
             Add(list, "sessions.listMine", "GET", "/game-sessions/my-sessions", SvRetryMode.Safe);
             Add(list, "sessions.get", "GET", "/game-sessions/{id}", SvRetryMode.Safe);
             Add(list, "games.getConfigurableArgs", "GET", "/game-types/{id}/configurable-args", SvRetryMode.Safe);

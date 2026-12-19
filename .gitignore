@@ -4,6 +4,9 @@
 # The Core unit test project (outside the Unity import) is part of the repo.
 !Tests~/**/*.csproj
 *.sln
+# The Unity Matchmaker module and its tests (Integrations~, never imported by Unity) are part of the repo.
+!Integrations~/**/*.csproj
+!Integrations~/**/*.sln
 *.suo
 *.user
 *.pidb
