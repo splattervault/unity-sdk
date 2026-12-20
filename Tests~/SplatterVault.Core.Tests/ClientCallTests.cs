@@ -460,18 +460,27 @@ namespace SplatterVault.Core.Tests
         {
             var answer = new JObject
             {
-                ["players"] = new JArray(new JObject { ["ip"] = "203.0.113.10", ["located"] = true, ["area"] = "us-east", ["region"] = "NYC3", ["countryCode"] = "US" })
+                ["players"] = new JArray(new JObject { ["ip"] = "203.0.113.10", ["located"] = true, ["area"] = "us-east", ["region"] = "NYC3", ["countryCode"] = "US", ["vpn"] = true })
             };
             var rig = new Rig().Answer(answer);
             var result = await rig.Client.GetPlayerAreasAsync(new[] { "203.0.113.10" }, new[] { "us-east" });
             AssertSent(rig, "POST", "/regions/player-areas", OrgKey,
                 new JObject { ["playerIps"] = new JArray("203.0.113.10"), ["areas"] = new JArray("us-east") });
             Assert.AreEqual("NYC3", result.players.Single().region);
+            Assert.IsTrue(result.players.Single().vpn);
 
             var one = new Rig().Answer(answer);
             var info = await one.Client.GetPlayerAreaAsync("203.0.113.10");
             AssertSent(one, "POST", "/regions/player-areas", OrgKey, new JObject { ["playerIps"] = new JArray("203.0.113.10") });
             Assert.AreEqual("us-east", info.area);
+            Assert.IsTrue(info.vpn);
+
+            // An older API sends no vpn: it reads false.
+            var older = new Rig().Answer(new JObject
+            {
+                ["players"] = new JArray(new JObject { ["ip"] = "203.0.113.10", ["located"] = true, ["area"] = "us-east", ["region"] = "NYC3", ["countryCode"] = "US" })
+            });
+            Assert.IsFalse((await older.Client.GetPlayerAreaAsync("203.0.113.10")).vpn);
 
             // Checked before anything is sent, as before.
             var none = new Rig().Answer(answer);

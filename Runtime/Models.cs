@@ -1334,6 +1334,17 @@ namespace SplatterVault
 
         /// <summary>Two-letter country code, or null when not located.</summary>
         public string countryCode;
+
+        /// <summary>
+        /// True when the address belongs to a network on SplatterVault's list of VPN providers, hosting and cloud
+        /// networks and some Tor networks. It is a hint, not proof: some home and business connections on those networks
+        /// answer true; false only means the network is not on the list or the address cannot be checked (a private
+        /// address, for one); and the list may change. Do not block or kick a player on it alone. It is reported on its
+        /// own, whatever <see cref="located"/> says. A player on a VPN is placed by the VPN's exit, so their area may not
+        /// be where they are. Send each player's own address, never a proxy's, relay's or load balancer's: those answer
+        /// true, in the proxy's area. False from an older API that does not send it.
+        /// </summary>
+        public bool vpn;
     }
 
     /// <summary>

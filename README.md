@@ -1334,12 +1334,12 @@ Place players' IP addresses in region areas, to queue them by area before you st
 ```csharp
 PlayerAreasResponse answer = await client.GetPlayerAreasAsync(new[] { "203.0.113.5", "198.51.100.7" });
 foreach (PlayerAreaInfo p in answer.players)
-    Debug.Log($"{p.ip}: {p.area} (located: {p.located}, region: {p.region}, country: {p.countryCode})");
+    Debug.Log($"{p.ip}: {p.area} (located: {p.located}, region: {p.region}, country: {p.countryCode}, vpn: {p.vpn})");
 
 PlayerAreaInfo one = await client.GetPlayerAreaAsync("203.0.113.5", areas: new[] { "us-east", "europe" });
 ```
 
-`GetPlayerAreasAsync` takes 1 to 100 addresses (never stored) and, optionally, 1 to 8 area ids (at most the number in `RegionArea.All`) to choose from; it answers one entry per address, in request order. An address that cannot be placed has `located` false, the first listed area (us-east when none) and null `region` and `countryCode`. Input outside those limits throws `ArgumentException` before anything is sent. Errors: 400 for bad input, 401 without a valid key, 429 over 120 requests a minute.
+`GetPlayerAreasAsync` takes 1 to 100 addresses (never stored) and, optionally, 1 to 8 area ids (at most the number in `RegionArea.All`) to choose from; it answers one entry per address, in request order. An address that cannot be placed has `located` false, the first listed area (us-east when none) and null `region` and `countryCode`. `vpn` is true when the address belongs to a network on SplatterVault's list of VPN providers, hosting and cloud networks and some Tor networks. It is a hint, not proof: some home and business connections on those networks answer true; false only means the network is not on the list or the address cannot be checked (a private address, for one); and the list may change. Do not block or kick a player on it alone. It is reported on its own, whatever `located` says. A player on a VPN is placed by the VPN's exit, so their area may not be where they are. Send each player's own address, never a proxy's, relay's or load balancer's: those answer true, in the proxy's area. With an older API that does not send it, `vpn` reads false. Input outside those limits throws `ArgumentException` before anything is sent. Errors: 400 for bad input, 401 without a valid key, 429 over 500 requests a minute per caller.
 
 The limit is 500 requests a minute per caller (your key's organization, or your account), from any address, not per calling address. One call per player caps a matchmaker at about 8 lookups a second, so batch up to 100 addresses in one `GetPlayerAreasAsync` call. On a 429, wait for the window to end (at most a minute) or batch.
 

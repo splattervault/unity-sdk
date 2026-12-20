@@ -1305,7 +1305,13 @@ namespace SplatterVault
         /// Place players' IP addresses in region areas (POST /regions/player-areas, sent with the API key), to queue
         /// them by area. For a server or matchmaker with an org key, never a game build: the key must not ship in a
         /// client. Answers one entry per address, in request order; an address that cannot be placed has
-        /// <c>located</c> false, the first listed area (us-east when none) and null region and country.
+        /// <c>located</c> false, the first listed area (us-east when none) and null region and country. <c>vpn</c> is
+        /// true when the address's network is on SplatterVault's list of VPN providers, hosting and cloud networks and
+        /// some Tor networks, whatever <c>located</c> says. It is a hint, not proof (some home and business connections
+        /// answer true; false only means not on the list or not checkable; the list may change): do not block or kick a
+        /// player on it alone. A player on a VPN is placed by the VPN's exit, so their area may not be where they are.
+        /// Send each player's own address, never a proxy's, relay's or load balancer's: those answer true, in the
+        /// proxy's area. False from an older API.
         /// Rate limited to 500 requests a minute per caller (your key's organization, or your account), from any
         /// address: one call per player caps a matchmaker at about 8 lookups a second, so batch up to 100 addresses in
         /// one call.
