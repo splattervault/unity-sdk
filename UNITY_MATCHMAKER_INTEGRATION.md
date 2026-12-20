@@ -16,7 +16,7 @@ This is a Unity/UGS-specific integration built on calls that already exist in th
 
 ## Before You Start: Two Things Your Game Server Must Do
 
-1. **Have a Ready Pattern.** Poll hands a server to Matchmaker only after your game server says it is ready: a line it prints matches the Ready Pattern set in the game console (Process Configuration). The session's status turns Active as soon as a new server has an address, before your game has even started, so status alone is not enough. **Without a Ready Pattern, every allocation times out** after `MaxAllocationSeconds`. See [Your Game Server](#your-game-server).
+1. **Have a GAME_READY pattern.** Poll hands a server to Matchmaker only after your game server says it is ready: a line it prints matches your game's `GAME_READY` event pattern. To add one, on your game's **Event Tracking** tab in the game console, open the **Manual Editor**, choose **Add Pattern**, pick the event type `GAME_READY` and give it a regex that matches a line your server prints once players can join (check it with the test panel, then save). The **Ready Pattern** field under Process Configuration is not enough on its own: a server started from a server pool may never see it. The session's status turns Active as soon as a new server has an address, before your game has even started, so status alone is not enough. **Without a GAME_READY pattern, allocations can time out** after `MaxAllocationSeconds`. See [Your Game Server](#your-game-server).
 2. **Listen on the port SplatterVault assigns**, if your game uses room ports. Put `{{port}}` (or `{{slavePort}}`) in a launch argument on the game's **Arguments** tab, for example `-port={{port}}`, and listen on that port. It is the port Poll hands to Matchmaker.
 
 ## Where This Code Runs
@@ -129,7 +129,7 @@ SplatterVault starts your server build with the launch arguments declared on you
 
 1. **Read the match id.** Set `MatchIdArgument` (for example `-matchId`) and declare that flag on the Arguments tab. SplatterVault ignores flags the game does not declare, without an error.
 2. **Listen on the port SplatterVault gives you.** If your game uses room ports, put `{{port}}` or `{{slavePort}}` in a launch argument (for example `-port={{port}}`) and listen on that port; it is the port Poll hands to Matchmaker (`connection.primaryPort`). A game with a fixed game port set in the game console uses that port instead.
-3. **Set a Ready Pattern (required).** In the game console (Process Configuration), set a Ready Pattern that matches a line your server prints once players can join. Poll hands the server to Matchmaker only after that line. Without one, Poll never sees the server as ready and every allocation fails after `MaxAllocationSeconds`.
+3. **Add a GAME_READY pattern (required).** On your game's **Event Tracking** tab in the game console, open the **Manual Editor**, choose **Add Pattern**, pick the event type `GAME_READY` and give it a regex that matches a line your server prints once players can join (check it with the test panel, then save). Poll hands the server to Matchmaker only after that line. The **Ready Pattern** field under Process Configuration is not enough on its own: a server started from a server pool may never see it. Without a GAME_READY pattern, Poll may never see the server as ready, and the allocation fails after `MaxAllocationSeconds`.
 4. **Create the match session first (Multiplayer Services clients).** Clients that use `MultiplayerService.Instance.MatchmakeSessionAsync` join the session whose id is the match id, and do not retry if it does not exist yet. So before printing the ready line, the server signs in with a UGS service account and creates that session. The outline below follows Unity's docs; check them for the exact server-side APIs and options of your package version:
 
 ```csharp
@@ -138,13 +138,13 @@ string matchId = ReadArg("-matchId");
 await UnityServices.InitializeAsync();
 await ServerAuthenticationService.Instance.SignInWithServiceAccountAsync(serviceAccountKeyId, serviceAccountSecret);
 var session = await MultiplayerServerService.Instance.CreateMatchSessionAsync(matchId, sessionOptions);
-Debug.Log($"Match ready: {matchId}");   // your Ready Pattern matches this line
+Debug.Log($"Match ready: {matchId}");   // your GAME_READY pattern matches this line
 ```
 
 5. **Backfill (optional).** Per Unity's docs, backfill uses the same service account, with the **Matchmaker Backfill Admin** role. Pass its key id and secret to the server as **Hidden** launch arguments set in the game console: Hidden values are not returned with the session, and SplatterVault accepts them only from a key of the organization that owns the game. Never put the service account key in a game client.
 6. **Exit when the match ends.** With `AutoDestroyOnProcessExit` on (the default), the session ends when your server exits. `IdleTimeoutMinutes` stops a server nobody joined.
 
-Clients that read their ticket through the Matchmaker REST API (`GET /v2/tickets/status`) get the `ip` and `port` directly and have no match-session step; the Ready Pattern still decides when they get them.
+Clients that read their ticket through the Matchmaker REST API (`GET /v2/tickets/status`) get the `ip` and `port` directly and have no match-session step; the GAME_READY pattern still decides when they get them.
 
 ### What clients receive
 
@@ -200,7 +200,7 @@ Per Unity's docs, each Allocate and each Poll is a Cloud Code invocation and cou
 - The flag must be declared on the game's Arguments tab, spelled exactly the same. Undeclared flags are ignored without an error. Hidden arguments are accepted only from a key of the organization that owns the game.
 
 ### "was not ready within 300 s"
-- Most often: the game has no Ready Pattern, or the pattern never matches a line your server prints. Check the session's game log in the SplatterVault dashboard.
+- Most often: the game has no GAME_READY pattern on its Event Tracking tab (a Ready Pattern under Process Configuration alone is not enough), or the pattern never matches a line your server prints. Check the session's game log in the SplatterVault dashboard.
 - Or the server never got a port: check that it is launched with `{{port}}` or `{{slavePort}}` and listens on it.
 - New servers take a minute or more to boot; use a warm pool. Raise `MaxAllocationSeconds` (and the ticket `timeoutSeconds` with it) only if your server really needs longer to start.
 
@@ -212,7 +212,7 @@ Per Unity's docs, each Allocate and each Poll is a Cloud Code invocation and cou
 
 ### Clients get an address but cannot join
 - Clients on `MatchmakeSessionAsync`: the server must create the match session (step 4 above) before it prints the ready line.
-- Check that the server listens on the `{{port}}` value and that the Ready Pattern matches a line printed after it is listening.
+- Check that the server listens on the `{{port}}` value and that the GAME_READY pattern matches a line printed after it is listening.
 - Browser games: set `RequireSecureUrl` and connect to `customData["url"]`.
 
 ### Servers keep running after the match
