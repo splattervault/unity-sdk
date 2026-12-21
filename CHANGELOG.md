@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.1] - 2026-12-20
+
 ### Fixed
 - Unity Matchmaker module: `AllowReadyDeadlineFallback` could never fire. The ready deadline is set when the server is up (+300 s, +600 s with browser TLS), so it always fell after Poll gave up at `MaxAllocationSeconds`. With the fallback on, Poll now keeps waiting for a server that is up until 15 s past its deadline (at most 15 minutes past `MaxAllocationSeconds`), then cleans up as before. Matchmaker stops polling at the ticket timeout, so set the pool's ticket `timeoutSeconds` to about 420 (720 for browser-TLS games) when the fallback is on. Off (the default): unchanged.
 
