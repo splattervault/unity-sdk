@@ -77,7 +77,7 @@ ugs deploy modules/SplatterVaultAllocator
 | Poll Function Name | `Matchmaker_PollAllocation` |
 
    In a `.mmq` queue file these are `matchHosting` with `"type": "CloudCode"`, `moduleName`, `allocateFunctionName` and `pollFunctionName`.
-6. **Match the timeouts.** Set the pool's ticket `timeoutSeconds` to at least `MaxAllocationSeconds` (300 by default). The module stops a server that was not ready in time only from a Poll call, and Matchmaker stops polling once the ticket times out: with a shorter ticket timeout, such a server keeps running until `IdleTimeoutMinutes` stops it.
+6. **Match the timeouts.** Set the pool's ticket `timeoutSeconds` to at least `MaxAllocationSeconds` (300 by default); with `AllowReadyDeadlineFallback` on, to about 420 (720 for a game with browser TLS, see [the ready deadline fallback](#the-ready-deadline-fallback)). The module stops a server that was not ready in time only from a Poll call, and Matchmaker stops polling once the ticket times out: with a shorter ticket timeout, such a server keeps running until `IdleTimeoutMinutes` stops it.
 
 ## Settings
 
@@ -97,7 +97,7 @@ All settings are on `SplatterVaultAllocatorConfig`, set in `ModuleConfig.Setup()
 | `AutoDestroyOnProcessExit` | `true` | The session ends when your server exits. |
 | `FriendlyNamePrefix` | `"mm-"` | Session name = prefix + match id; also how a session started earlier is found. |
 | `MaxAllocationSeconds` | `300` | How long Poll waits for ready before it cleans up and fails. |
-| `AllowReadyDeadlineFallback` | `false` | Also hand out a server whose ready deadline has passed (see below for the risk). |
+| `AllowReadyDeadlineFallback` | `false` | Also hand out a server whose ready deadline has passed (see below for the risk and the ticket timeout it needs). |
 | `PreferIpAddress` | `true` | Hand out the server's IP address when the connection's host is a host name. |
 | `RequireSecureUrl` | `false` | Browser games: wait for the `wss://` address and pass it in `customData["url"]`. |
 | `RequestTimeoutSeconds` | `10` | Timeout of one SplatterVault request. |
@@ -160,13 +160,15 @@ The assignment is `IpPort(ip, port, customData)`:
 
 `AllowReadyDeadlineFallback = true` also hands out a server once its ready deadline (about 5 minutes after the server is up) has passed, even though the game never said it was ready. Use it only for a game that cannot print a ready line. Players may then reach a server that is not accepting them yet, and clients on `MatchmakeSessionAsync` fail outright if the server has not created the match session by then (they do not retry). Since a new server takes a minute or more to boot, the deadline also adds minutes to every match.
 
+The deadline (300 seconds after the server is up, 600 for a game with browser TLS) always falls after `MaxAllocationSeconds` (300 by default), so with the fallback on, Poll keeps waiting for a server that is up until 15 seconds past its deadline, at most 15 minutes past `MaxAllocationSeconds`. Matchmaker stops polling at the ticket timeout, so **set the pool's ticket `timeoutSeconds` to about 420 (7 minutes), or 720 (12 minutes) for a game with browser TLS**, and more if your servers take over two minutes to come up. With a shorter ticket timeout the fallback never fires: the ticket fails and the server keeps running until `IdleTimeoutMinutes` stops it.
+
 ## How a Match Is Allocated
 
 - **Allocate** first checks for a session this module already started for the match (Matchmaker may call Allocate again when it never got the first answer), using `GET /credits/sessions?status=Pending,Active` and the session name `FriendlyNamePrefix + matchId`. If one exists, it uses it; otherwise it creates one.
 - A create refused with 408, 429 or 503 started nothing, so it is sent once more (after the `Retry-After` the API asked for, when that fits in the call). If it is refused again, Allocate returns an error.
 - A create whose answer was lost (a timeout, a network error, a 500, 502 or 504, or an answer that cannot be read) is **never sent again**. The module waits about a second and looks the session up by name instead.
 - Every call of one invocation shares a 12-second budget (Cloud Code ends an invocation at 15 seconds), and the secret read gets at most 3 seconds.
-- **Poll** reads the session until it is Active, its game said it is ready, and it has a host and a port. Past `MaxAllocationSeconds`, Poll stops the session if it is Active, or deletes it if it is still starting, then returns an error.
+- **Poll** reads the session until it is Active, its game said it is ready, and it has a host and a port. Past `MaxAllocationSeconds` (with `AllowReadyDeadlineFallback`, past the session's ready deadline for a server that is up), Poll stops the session if it is Active, or deletes it if it is still starting, then returns an error.
 
 Per Unity's docs, each Allocate and each Poll is a Cloud Code invocation and counts toward your Cloud Code usage; a server that takes longer to become ready means more polls.
 
@@ -217,7 +219,7 @@ Per Unity's docs, each Allocate and each Poll is a Cloud Code invocation and cou
 
 ### Servers keep running after the match
 - Make the server exit when the match ends, with `AutoDestroyOnProcessExit` on. `IdleTimeoutMinutes` stops servers nobody joined.
-- A server that was never ready is cleaned up only while Matchmaker still polls: keep the ticket `timeoutSeconds` at least `MaxAllocationSeconds`.
+- A server that was never ready is cleaned up only while Matchmaker still polls: keep the ticket `timeoutSeconds` at least `MaxAllocationSeconds` (about 420, or 720 for browser TLS, with `AllowReadyDeadlineFallback` on).
 
 ## Support
 
