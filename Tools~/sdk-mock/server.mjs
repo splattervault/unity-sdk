@@ -1697,10 +1697,13 @@ export function createMock(options = {}) {
   /** Runs a voice handler: a VoiceError becomes the platform's answer. */
   const voiceRoute = (fn) => (ctx) => {
     try { return fn(ctx); } catch (e) {
-      if (e instanceof VoiceError) return platformErr(e.status, e.message, e.code);
+      if (e instanceof VoiceError) return voiceErr(e);
       throw e;
     }
   };
+  /** The API's voiceError on the wire: exactly { name, message, status, errors: [{ code }] } (no top-level code); no code: errors []. */
+  const voiceErr = (e) => ({ status: e.status, headers: {},
+    body: { name: PLATFORM_NAMES[e.status] ?? "ERROR", message: e.message, status: e.status, errors: e.code ? [{ code: e.code }] : [] } });
 
   const voiceTeamKey = (v) => {
     if (typeof v !== "string" && typeof v !== "number") return null;
@@ -1736,9 +1739,10 @@ export function createMock(options = {}) {
    * listens to the session room and talks in its team room; an observer never talks; stored rights narrow, and a
    * room they do not list is closed.
    */
-  function voicePlan(g) {
+  function voicePlan(g, requested = null) {
     const out = [];
     for (const scope of VOICE_NAMEABLE_SCOPES) {
+      if (requested && !requested.includes(scope)) continue;
       if (scope === "team" && !g.team) continue;
       let { speak, listen } = g.spectator && scope === "session" ? { speak: false, listen: true } : { speak: true, listen: true };
       if (g.channels) {
@@ -1765,20 +1769,24 @@ export function createMock(options = {}) {
   const voiceParticipantId = (sessionId, externalId) =>
     crypto.createHash("sha256").update(`${TEST.orgId}:${sessionId}:${externalId}`).digest("hex").slice(0, 16);
 
-  /** The path ids (digits only: else the cast-error 400). */
+  /**
+   * What every voice route does first, as the API: the key (401), the path ids (digits only: else the cast-error 400), then
+   * requireOrg: a key of another organization is a 403 with no code (throwCrossOrg), before any other check.
+   */
   function voiceIds(ctx) {
+    if (noKey(ctx)) return { refusal: platformErr(401) };
     const o = sessionIdParam(ctx.params.orgId, "orgId");
     if (o.refusal) return { refusal: o.refusal };
     const s = sessionIdParam(ctx.params.sessionId, "sessionId");
     if (s.refusal) return { refusal: s.refusal };
+    if (o.id !== TEST.orgId) return { refusal: voiceErr(new VoiceError(403, null, "Organization API key cannot access a different organization")) };
     return { orgId: o.id, sessionId: s.id };
   }
-  /** The API's ownedLiveSession: 404 session_not_found, 409 session_not_live (Pending or Active are live), 403 not_game_owner. */
-  function voiceSession(orgId, sessionId) {
+  /** The API's ownedLiveSession: 404 session_not_found, 409 session_not_live (Pending or Active are live); the one game is always the caller's. */
+  function voiceSession(sessionId) {
     const s = state.sessions.get(sessionId);
     if (!s) voiceFail(404, "session_not_found", "Session not found");
     if (s.status !== "Pending" && s.status !== "Active") voiceFail(409, "session_not_live", "The session is not live");
-    if (orgId !== TEST.orgId) voiceFail(403, "not_game_owner", "This organization does not own the session's game");
     return s;
   }
   const voicePidCheck = (pid) => { if (typeof pid !== "string" || !VOICE_PID_RE.test(pid)) voiceFail(400, "invalid_participant_id", "participantId must be 16 hex characters"); };
@@ -1866,7 +1874,6 @@ export function createMock(options = {}) {
   route("POST", "/rest/organizations/{orgId}/voice/sessions/{sessionId}/grants", voiceRoute((ctx) => {
     const ids = voiceIds(ctx);
     if (ids.refusal) return ids.refusal;
-    if (noKey(ctx)) return platformErr(401);
     const b = ctx.body;
     if (!isObj(b) || !Array.isArray(b.players) || b.players.length === 0) voiceFail(400, "invalid_request", "players must be a non-empty list");
     if (b.players.length > 64) voiceFail(400, "too_many_players", "At most 64 players per call");
@@ -1874,7 +1881,9 @@ export function createMock(options = {}) {
       (!Array.isArray(b.scopes) || !b.scopes.every((s) => typeof s === "string" && VOICE_SCOPES.includes(s)))) {
       voiceFail(400, "invalid_scopes", `scopes must list any of ${VOICE_SCOPES.join(", ")}`);
     }
-    const s = voiceSession(ids.orgId, ids.sessionId);
+    const s = voiceSession(ids.sessionId);
+    // The issuer may narrow the rooms to open (an empty list is none); a player left with no room is refused.
+    const requestedScopes = Array.isArray(b.scopes) && b.scopes.length > 0 ? b.scopes : null;
     const results = [];
     const valid = [];
     const seen = new Set();
@@ -1909,7 +1918,7 @@ export function createMock(options = {}) {
       const channels = voiceRights(p.channels);
       if (channels === "invalid") return refuse("invalid_channels");
       const row = { externalId, team, spectator, observer: p.observer === true, channels, ageCategory };
-      if (voicePlan(row).length === 0) return refuse("no_voice_channels");
+      if (voicePlan(row, requestedScopes).length === 0) return refuse("no_voice_channels");
       valid.push({ index, row });
     });
     // Capacity (the API's capacityPlan): spectators are counted apart (maxSpectators), at most 8 teams.
@@ -1948,14 +1957,13 @@ export function createMock(options = {}) {
   route("POST", "/rest/organizations/{orgId}/voice/sessions/{sessionId}/participants/batch", voiceRoute((ctx) => {
     const ids = voiceIds(ctx);
     if (ids.refusal) return ids.refusal;
-    if (noKey(ctx)) return platformErr(401);
     const ops = isObj(ctx.body) ? ctx.body.ops : undefined;
     if (!Array.isArray(ops) || ops.length === 0) voiceFail(400, "invalid_request", "ops must be a non-empty list");
     if (ops.length > 64) voiceFail(400, "too_many_ops", "At most 64 ops per call");
     if (!ops.every((o) => isObj(o) && typeof o.participantId === "string" && VOICE_BATCH_OPS.includes(o.op))) {
       voiceFail(400, "invalid_request", `Each op needs a participantId and an op of ${VOICE_BATCH_OPS.join(", ")}`);
     }
-    const s = voiceSession(ids.orgId, ids.sessionId);
+    const s = voiceSession(ids.sessionId);
     const results = ops.map((op) => {
       const participantId = op.participantId;
       try {
@@ -1977,10 +1985,9 @@ export function createMock(options = {}) {
   const voiceParticipantRoute = (act) => voiceRoute((ctx) => {
     const ids = voiceIds(ctx);
     if (ids.refusal) return ids.refusal;
-    if (noKey(ctx)) return platformErr(401);
     const pid = ctx.params.participantId;
     voicePidCheck(pid);
-    const s = voiceSession(ids.orgId, ids.sessionId);
+    const s = voiceSession(ids.sessionId);
     return { status: 200, body: act(s.id, pid, ctx.body) };
   });
   const VOICE_P = "/rest/organizations/{orgId}/voice/sessions/{sessionId}/participants/{participantId}";
@@ -1989,15 +1996,15 @@ export function createMock(options = {}) {
   route("POST", VOICE_P + "/kick", voiceParticipantRoute((sid, pid, body) => voiceKick(sid, pid, voiceReasonOf(body))));
   route("PATCH", VOICE_P, voiceParticipantRoute((sid, pid, body) => voiceUpdate(sid, pid, voicePatchOf(body))));
 
-  // Revoke needs no live session (a player stays revocable after the match) and answers another organization's
-  // session, an unknown session and an unknown player alike: 404 participant_not_found.
+  // Revoke needs no live session (a player stays revocable after the match); an unknown session and an unknown
+  // player are alike 404 participant_not_found.
   route("DELETE", VOICE_P, voiceRoute((ctx) => {
     const ids = voiceIds(ctx);
     if (ids.refusal) return ids.refusal;
-    if (noKey(ctx)) return platformErr(401);
     voicePidCheck(ctx.params.participantId);
-    const g = ids.orgId === TEST.orgId && state.sessions.has(ids.sessionId) ? voiceById(ids.sessionId, ctx.params.participantId) : undefined;
-    if (!g || !voiceLive(g)) voiceFail(404, "participant_not_found", "No live voice grant for that participant in this session");
+    // Any grant not revoked, expired or not (the API's revokeSessionParticipant).
+    const g = state.sessions.has(ids.sessionId) ? voiceById(ids.sessionId, ctx.params.participantId) : undefined;
+    if (!g || g.revoked) voiceFail(404, "participant_not_found", "No live voice grant for that participant in this session");
     g.revoked = true;
     return { status: 200, body: { revoked: 1 } };
   }));

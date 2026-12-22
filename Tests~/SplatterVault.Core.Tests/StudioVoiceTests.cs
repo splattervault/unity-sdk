@@ -240,6 +240,35 @@ namespace SplatterVault.Core.Tests
         }
 
         [TestMethod]
+        public async Task CrossOrgForbiddenWithEmptyErrorsHasNoCode()
+        {
+            // A caller from another organization: 403 with errors [] (no code to read, and nothing to throw on).
+            var body = new JObject { ["name"] = "FORBIDDEN", ["message"] = "Forbidden", ["status"] = 403, ["errors"] = new JArray() };
+            var e = await Fails<SvApiException>(new Rig().Answer(body, 403).Client.StudioVoice.KickAsync(5, Pid));
+            Assert.AreEqual(403, e.Status);
+            Assert.IsNull(e.ErrorCode);
+            Assert.AreEqual("FORBIDDEN", e.ErrorName);
+            StringAssert.Contains(e.Message, "Forbidden");
+            Assert.IsFalse(e.IsOutcomeUnknown);
+        }
+
+        [TestMethod]
+        public async Task ErrorsEntryWithoutMessageStillGivesTheCode()
+        {
+            // The exact voice error body: { name, message, status, errors: [{ code }] }, no top-level code, no errors[0].message.
+            var body = new JObject
+            {
+                ["name"] = "NOT_FOUND", ["message"] = "Participant not found", ["status"] = 404,
+                ["errors"] = new JArray(new JObject { ["code"] = "participant_not_found" })
+            };
+            var e = await Fails<SvApiException>(new Rig().Answer(body, 404).Client.StudioVoice.RevokeAsync(5, Pid));
+            Assert.AreEqual("participant_not_found", e.ErrorCode);
+            Assert.IsTrue(e.Is("participant_not_found"));
+            StringAssert.Contains(e.Message, "Participant not found");
+            Assert.AreEqual(1, ((JArray)e.Errors).Count);
+        }
+
+        [TestMethod]
         public async Task BatchKeepsFailedOpsInOrder()
         {
             var rig = new Rig().Answer(new JObject

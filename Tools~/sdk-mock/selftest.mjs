@@ -894,7 +894,23 @@ async function voiceFlow() {
 
     // who may call, which session
     const payload = { players: [{ externalId: "o", displayName: "O" }] };
-    ok(code(await call("POST", `/organizations/${org + 1}/voice/sessions/${sid}/grants`, { headers: K, body: payload, expect: 403, label: "voice: another organization" })) === "not_game_owner", "another organization: 403 not_game_owner");
+    for (const [method, path, body, label] of [["POST", `/organizations/${org + 1}/voice/sessions/${sid}/grants`, payload, "grant"],
+      ["POST", `/organizations/${org + 1}/voice/sessions/424242/grants`, payload, "grant, unknown session"],
+      ["POST", `/organizations/${org + 1}/voice/sessions/${sid}/participants/${pid}/mute`, {}, "mute"],
+      ["POST", `/organizations/${org + 1}/voice/sessions/${sid}/participants/batch`, { ops: [] }, "batch with no ops"],
+      ["DELETE", `/organizations/${org + 1}/voice/sessions/${sid}/participants/${pid}`, undefined, "revoke"]]) {
+      const r = await call(method, path, { headers: K, body, expect: 403, label: `voice: another organization, ${label}` });
+      ok(r.json.name === "FORBIDDEN" && r.json.message === "Organization API key cannot access a different organization" && Array.isArray(r.json.errors) &&
+        r.json.errors.length === 0 && !("code" in r.json), `another organization, ${label}: 403 with no code, before the body, session and participant checks`);
+    }
+    // A voice refusal is exactly { name, message, status, errors: [{ code }] }: no top-level code, no message in errors.
+    const refusal = (await call("POST", `${V}/participants/${pid}/mute`, { headers: K, body: { scopes: [] }, expect: 400, label: "voice: the refusal's shape" })).json;
+    ok(JSON.stringify(Object.keys(refusal).sort()) === JSON.stringify(["errors", "message", "name", "status"]) && refusal.name === "BAD_REQUEST" && refusal.status === 400 &&
+      JSON.stringify(refusal.errors) === JSON.stringify([{ code: "invalid_scopes" }]), "voice refusal: { name, message, status, errors: [{ code }] }, no top-level code");
+    const scoped = (await post("/grants", { scopes: ["proximity"], players: [{ externalId: "np", displayName: "NP" }] }, 200, "voice: grant with proximity only")).json;
+    ok(scoped.grants[0].error === "no_voice_channels", "grant: scopes that leave no channel is no_voice_channels per player");
+    ok((await post("/grants", { scopes: ["team"], players: [{ externalId: "nt", displayName: "NT" }, { externalId: "tt", displayName: "TT", team: "red" }] }, 200, "voice: grant with team only")).json.grants
+      .map((r) => r.error ?? "ok").join() === "no_voice_channels,ok", "grant: scopes [team] needs a team");
     ok(code(await call("POST", `/organizations/${org}/voice/sessions/424242/grants`, { headers: K, body: payload, expect: 404, label: "voice: unknown session" })) === "session_not_found", "unknown session: 404 session_not_found");
     await call("POST", `/organizations/${org}/voice/sessions/${sid}/grants`, { body: payload, expect: 401, label: "voice: grant without a key" });
     await call("POST", `/credits/sessions/${sid}/stop`, { headers: K, body: {}, expect: 200, label: "voice: stop the session" });

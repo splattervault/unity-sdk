@@ -200,8 +200,11 @@ required`). Refusals are the platform's shape, `{ name, message, status, errors 
 ### Voice routes (studio backend, mock 0.5.0)
 
 All below `/organizations/{orgId}/voice/sessions/{sessionId}`, keyed (any `X-API-Key`; none is 401), answering as the
-API does (the platform error shape, the code in `errors[0].code`). Only organization `77` (`test.orgId`) may call; the
-session must be one this mock created and still `Pending` or `Active` (the API's live states).
+API does. A refusal is exactly `{name, message, status, errors: [{code}]}` (no top-level `code`, no message inside `errors`;
+injected faults keep the shape documented under Faults). Only organization `77` (`test.orgId`) may call: any other
+`orgId` is a 403 `{name: "FORBIDDEN", message: "Organization API key cannot access a different organization", status:
+403, errors: []}` with no code, on every voice route (revoke included), before any other check. The session must be one
+this mock created and still `Pending` or `Active` (the API's live states).
 
 | Route | Answer |
 |---|---|
@@ -212,8 +215,8 @@ session must be one this mock created and still `Pending` or `Active` (the API's
 | `POST /participants/batch` | `{results}`: `{participantId, ok: true, result}` or `{participantId, ok: false, error: {code, message}}` |
 | `DELETE /participants/{participantId}` | `{revoked: 1}` |
 
-- Order of refusals, as the API: a bad `participantId` (400 `invalid_participant_id`), the session (404 `session_not_found`,
-  409 `session_not_live`), the organization (403 `not_game_owner`), the body (400 `invalid_scopes`, `invalid_reason`,
+- Order of refusals, as the API: the key (401), the path ids (400 cast error), the organization (403 above), a bad
+  `participantId` (400 `invalid_participant_id`), the session (404 `session_not_found`, 409 `session_not_live`), the body (400 `invalid_scopes`, `invalid_reason`,
   `invalid_team`, `invalid_observer`, `invalid_channels`, `invalid_request`), the participant (404
   `participant_not_found`). A grant checks its body first (`players` empty: 400 `invalid_request`, over 64: 400
   `too_many_players`). A batch checks its shape first (empty: 400 `invalid_request`, over 64: 400 `too_many_ops`, a
@@ -222,12 +225,13 @@ session must be one this mock created and still `Pending` or `Active` (the API's
   `invalid_game_ref`, `invalid_team` (`/^[a-z0-9_-]{1,16}$/` after lower-casing, and the reserved `spectators` team without
   `spectator: true`), `invalid_spectator`, `invalid_age_category`, `age_policy` (`CH`), `invalid_observer`,
   `invalid_device_key`, `invalid_platform`, `invalid_channels`, `no_voice_channels`, `too_many_teams` (8 teams) and
-  `spectators_full` (8 spectators).
+  `spectators_full` (8 spectators). A grant's `scopes` narrow the rooms: a player left with none (`["proximity"]`, or `["team"]`
+  without a team) is `no_voice_channels`.
 - `participantId` is the first 16 hex characters of `sha256("77:<sessionId>:<externalId>")`. The voice key is `svv1.` and 43
   random base64url characters, valid 12 hours. A new grant for a player replaces the old one (same `participantId`, a new
   key, `ver` 0), lifts a kick and keeps the player's mutes.
 - Mutes belong to the player in the session: they survive a re-grant, and mute and unmute still reach a player whose grant
-  was revoked or kicked (as the API); kick, update and revoke need a live grant (404 `participant_not_found` otherwise).
+  was revoked or kicked (as the API); kick and update need a live grant (404 `participant_not_found` otherwise); revoke needs one not yet revoked (an expired one still counts).
   Without `scopes` a mute names every scope, `proximity` included.
 - An update with nothing to change keeps `ver`; a spectator's team cannot change and nobody enters `spectators` by update
   (`invalid_team`); a ninth team is 409 `too_many_teams`. `channels` in the answer are the effective rights the player's
@@ -437,8 +441,10 @@ Faults: `POST /__mock/fault` with
   `studio`), no per-key grant rate limit (429 `rate_limited` only by fault), no `voice_disabled` / `voice_not_allowed_for_session`
   / `grant_conflict` refusals, no `api_key_game_not_allowed`. A grant's `gameRef` is validated and not kept, and keys expire
   only by their 12 hours (the mock's clock). An update answers `channels` as the API does (the effective rights), where the
-  description calls them the stored ones. Revoke by another organization is 404 `participant_not_found` (the API hides
-  other organizations' sessions), not 403.
+  description calls them the stored ones. `participantId` is the first 16 hex characters of
+  `sha256("77:<sessionId>:<externalId>")`; the API derives it with a keyed hash (HMAC with a secret pepper per organization), so
+  ids differ from the real ones and cannot be computed from the real API's. Bodies the API's parameter validation would refuse
+  (a non-object body) answer `errors: []`.
 - `GET /regions/areas` checks no API key (any `X-API-Key` counts as the test studio's; the API refuses an invalid
   one) and models one game's Vultr city; the API lists each game's own.
 - `POST /regions/player-areas` checks no key or token either (only that one is sent), accepts any address string
