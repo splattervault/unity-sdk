@@ -108,6 +108,7 @@ async function main() {
     await ttlFlow();
     await shortActivationFlow();
     await sessionsFlow();
+    await voiceFlow();
   } finally {
     mock.server.close();
   }
@@ -792,6 +793,113 @@ async function sessionsFlow() {
       "/__mock/sessions: every session with its create body and poll count");
     const log = await control("GET", "/requests?path=/credits/sessions");
     ok(log.requests.some((r) => r.status === "dropped-after") && log.requests.every((r) => r.headers.xApiKey || r.status === 401), "request log: the lost create, the key sent");
+  } finally {
+    m.server.close();
+    base = saved;
+  }
+}
+
+async function voiceFlow() {
+  console.log("17. voice (separate mock): grant, spectators, mute, update, batch, kick, revoke, refusals");
+  const m = await startMock({ port: 0, host: "127.0.0.1", quiet: true });
+  const saved = base;
+  base = `http://127.0.0.1:${m.port}`;
+  const K = { "X-API-Key": "sv_org_mock_key" };
+  const org = m.test.orgId;
+  try {
+    // A session that is Active (create, then poll).
+    const made = (await call("POST", "/credits/sessions", { headers: K, expect: 201, label: "voice: create a session",
+      body: { gameTypeConfigKey: m.test.gameKey, region: "us-east" } })).json;
+    await call("GET", `/game-sessions/${made.id}?slim=true`, { headers: K, expect: 200, label: "voice: poll the session" });
+    const sid = made.id;
+    const V = `/organizations/${org}/voice/sessions/${sid}`;
+    const post = (path, body, expect = 200, label) => call("POST", V + path, { headers: K, body, expect, label: label ?? `voice: POST ${path}` });
+    const code = (r) => r.json?.errors?.[0]?.code;
+    const expectedPid = (ext) => crypto.createHash("sha256").update(`${org}:${sid}:${ext}`).digest("hex").slice(0, 16);
+
+    // 1. grant
+    const g = (await post("/grants", { players: [
+      { externalId: "p1", displayName: "One", platform: "web" }, { externalId: "p2", displayName: "Two", team: "Red" }, { externalId: "s0", displayName: "Spec 0", spectator: true }] },
+    200, "voice: grant")).json;
+    const [p1, p2, s0] = g.grants;
+    ok(g.sessionId === sid && p1.ok && p2.ok && s0.ok && p1.participantId === expectedPid("p1") && p2.team === "red" && s0.spectator === true && s0.team === "spectators" && p1.spectator === false,
+      "grant: participantId is the first 16 hex of sha256(org:session:externalId), a team is lower-cased, a spectator is on the spectators team");
+    ok(/^svv1\.[A-Za-z0-9_-]{43}$/.test(p1.grant.voiceKey) && p1.grant.v === 1 && p1.grant.sessionId === sid &&
+      Math.abs(Date.parse(p1.grant.expiresAt) - Date.now() - 12 * 3600 * 1000) < 60000, "grant: a svv1. key, 12 hours");
+    const bad = (await post("/grants", { players: [
+      { externalId: "", displayName: "X" }, { externalId: "e".repeat(129), displayName: "X" }, { externalId: "n", displayName: "" }, { externalId: "t", displayName: "T", team: "Bad Team!" },
+      { externalId: "sp", displayName: "T", spectator: "yes" }, { externalId: "sp2", displayName: "T", team: "spectators" }, { externalId: "pl", displayName: "T", platform: "no way" },
+      { externalId: "p1", displayName: "T" }, { externalId: "p1", displayName: "T" }] }, 200, "voice: grant with refused players")).json;
+    ok(bad.grants.map((r) => r.error).join() === "invalid_external_id,invalid_external_id,invalid_display_name,invalid_team,invalid_spectator,invalid_team,invalid_platform,,duplicate_player" &&
+      bad.grants[7].ok === true, "grant: each refusal is per player, in order");
+    ok(code(await post("/grants", { players: [] }, 400, "voice: grant with no players")) === "invalid_request", "grant: 0 players is 400 invalid_request");
+
+    // 2. 9 spectators: the 9th is refused (s0 already holds one of the 8 places)
+    const specs = (await post("/grants", { players: Array.from({ length: 8 }, (_, i) => ({ externalId: `s${i + 1}`, displayName: `Spec ${i + 1}`, spectator: true })) }, 200, "voice: 8 more spectators")).json;
+    ok(specs.grants.slice(0, 7).every((r) => r.ok) && specs.grants[7].ok === false && specs.grants[7].error === "spectators_full",
+      "spectators: places 2 to 8 granted, the 9th refused with spectators_full");
+
+    // 3. mute, then unmute
+    const pid = p1.participantId;
+    const muted = (await post(`/participants/${pid}/mute`, { scopes: ["team"] }, 200, "voice: mute team")).json;
+    ok(muted.participantId === pid && muted.mutedScopes.join() === "team", "mute: the named scope");
+    ok((await post(`/participants/${pid}/mute`, {}, 200, "voice: mute everything")).json.mutedScopes.join() === "proximity,session,team", "mute: no scopes mutes every scope, sorted");
+    ok(code(await post(`/participants/${pid}/mute`, { scopes: [] }, 400, "voice: mute with empty scopes")) === "invalid_scopes", "mute: empty scopes is 400 invalid_scopes");
+    ok(code(await post(`/participants/${pid}/mute`, { scopes: ["proximity"] }, 400, "voice: mute with an unknown scope")) === "invalid_scopes", "mute: proximity is not nameable");
+    ok(code(await post(`/participants/NOPE/mute`, {}, 400, "voice: mute a bad participant id")) === "invalid_participant_id", "mute: a bad id is 400 invalid_participant_id");
+    ok((await post(`/participants/${pid}/unmute`, { scopes: ["session"] }, 200, "voice: unmute session")).json.mutedScopes.join() === "proximity,team", "unmute: the named scope");
+    ok((await post(`/participants/${pid}/unmute`, {}, 200, "voice: unmute all")).json.mutedScopes.length === 0, "unmute: no scopes lifts every mute");
+
+    // 4. re-grant: the mute stays
+    await post(`/participants/${pid}/mute`, { scopes: ["team"] }, 200, "voice: mute team again");
+    const re = (await post("/grants", { players: [{ externalId: "p1", displayName: "One" }] }, 200, "voice: re-grant")).json;
+    ok(re.grants[0].participantId === pid && re.grants[0].grant.voiceKey !== p1.grant.voiceKey, "re-grant: the same participantId, a new key");
+    const state1 = (await control("GET", `/voice/sessions/${sid}`)).participants.find((p) => p.externalId === "p1");
+    ok(state1.mutedScopes.join() === "team", "re-grant: the mute survived (control state)");
+
+    // 5. update
+    ok(code(await call("PATCH", `${V}/participants/${pid}`, { headers: K, body: {}, expect: 400, label: "voice: update with {}" })) === "invalid_request", "update: {} is 400 invalid_request");
+    const up = (await call("PATCH", `${V}/participants/${pid}`, { headers: K, body: { team: "Blue" }, expect: 200, label: "voice: update team" })).json;
+    ok(up.team === "blue" && up.ver === 1 && up.observer === false && up.channels.map((c) => c.scope).join() === "session,team", "update: team normalized, ver raised, the effective channels");
+    ok((await call("PATCH", `${V}/participants/${pid}`, { headers: K, body: { team: "blue" }, expect: 200, label: "voice: update with no change" })).json.ver === 1, "update: no change keeps ver");
+    const cl = (await call("PATCH", `${V}/participants/${pid}`, { headers: K, body: { team: null, channels: [{ scope: "session", speak: false }] }, expect: 200, label: "voice: update team and channels" })).json;
+    ok(cl.team === null && cl.ver === 2 && cl.channels.length === 1 && cl.channels[0].speak === false && cl.channels[0].listen === true, "update: team cleared, rights narrow the channels");
+    ok((await call("PATCH", `${V}/participants/${pid}`, { headers: K, body: { channels: null }, expect: 200, label: "voice: update channels null" })).json.ver === 3, "update: channels null clears the stored rights");
+    ok(code(await call("PATCH", `${V}/participants/${pid}`, { headers: K, body: { observer: "no" }, expect: 400, label: "voice: update with a bad observer" })) === "invalid_observer", "update: invalid_observer");
+    ok(code(await call("PATCH", `${V}/participants/${s0.participantId}`, { headers: K, body: { team: "red" }, expect: 400, label: "voice: move a spectator" })) === "invalid_team", "update: a spectator's team cannot change");
+    ok(code(await call("PATCH", `${V}/participants/${pid}`, { headers: K, body: { team: "spectators" }, expect: 400, label: "voice: move into spectators" })) === "invalid_team", "update: nobody joins spectators by update");
+
+    // 6. batch
+    const kickPid = p2.participantId;
+    const b = (await post("/participants/batch", { ops: [{ participantId: pid, op: "unmute" }, { participantId: "0000000000000000", op: "mute" },
+      { participantId: pid, op: "update", team: "green" }, { participantId: kickPid, op: "kick", reason: "x".repeat(201) }, { participantId: "zz", op: "mute" }] }, 200, "voice: batch")).json;
+    ok(b.results.map((r) => r.ok).join() === "true,false,true,false,false" && b.results[1].error.code === "participant_not_found" && b.results[3].error.code === "invalid_reason" &&
+      b.results[4].error.code === "invalid_participant_id" && b.results[2].result.team === "green" && b.results[0].result.mutedScopes.length === 0, "batch: ops run in order, a failed op is its own result");
+    ok(code(await post("/participants/batch", { ops: [] }, 400, "voice: batch with 0 ops")) === "invalid_request", "batch: 0 ops is 400 invalid_request");
+    ok(code(await post("/participants/batch", { ops: Array.from({ length: 65 }, () => ({ participantId: pid, op: "mute" })) }, 400, "voice: batch with 65 ops")) === "too_many_ops", "batch: 65 ops is 400 too_many_ops");
+    ok(code(await post("/participants/batch", { ops: [{ participantId: pid, op: "mute" }, { participantId: pid, op: "dance" }] }, 400, "voice: batch with a bad op")) === "invalid_request", "batch: a malformed op fails the whole call");
+
+    // 7. kick, then 404
+    ok((await post(`/participants/${kickPid}/kick`, { reason: "afk" }, 200, "voice: kick")).json.kicked === true, "kick: kicked");
+    ok(code(await post(`/participants/${kickPid}/kick`, {}, 404, "voice: kick again")) === "participant_not_found", "kick again: 404 participant_not_found");
+    ok(code(await call("PATCH", `${V}/participants/${kickPid}`, { headers: K, body: { team: "red" }, expect: 404, label: "voice: update a kicked player" })) === "participant_not_found", "update a kicked player: 404");
+    ok(code(await call("DELETE", `${V}/participants/${kickPid}`, { headers: K, expect: 404, label: "voice: revoke a kicked player" })) === "participant_not_found", "revoke a kicked player: 404");
+    ok((await control("GET", `/voice/sessions/${sid}`)).participants.find((p) => p.externalId === "p2").kicked === true, "kick: shown in the control state");
+
+    // 8. re-grant clears the kick
+    await post("/grants", { players: [{ externalId: "p2", displayName: "Two" }] }, 200, "voice: re-grant a kicked player");
+    ok((await control("GET", `/voice/sessions/${sid}`)).participants.find((p) => p.externalId === "p2").kicked === false, "re-grant: the kick is lifted");
+    ok((await call("DELETE", `${V}/participants/${kickPid}`, { headers: K, expect: 200, label: "voice: revoke" })).json.revoked === 1, "revoke: { revoked: 1 }");
+    ok(code(await call("DELETE", `${V}/participants/${kickPid}`, { headers: K, expect: 404, label: "voice: revoke again" })) === "participant_not_found", "revoke again: 404");
+
+    // who may call, which session
+    const payload = { players: [{ externalId: "o", displayName: "O" }] };
+    ok(code(await call("POST", `/organizations/${org + 1}/voice/sessions/${sid}/grants`, { headers: K, body: payload, expect: 403, label: "voice: another organization" })) === "not_game_owner", "another organization: 403 not_game_owner");
+    ok(code(await call("POST", `/organizations/${org}/voice/sessions/424242/grants`, { headers: K, body: payload, expect: 404, label: "voice: unknown session" })) === "session_not_found", "unknown session: 404 session_not_found");
+    await call("POST", `/organizations/${org}/voice/sessions/${sid}/grants`, { body: payload, expect: 401, label: "voice: grant without a key" });
+    await call("POST", `/credits/sessions/${sid}/stop`, { headers: K, body: {}, expect: 200, label: "voice: stop the session" });
+    ok(code(await post("/grants", payload, 409, "voice: grant into an ended session")) === "session_not_live", "ended session: 409 session_not_live");
+    ok(code(await post(`/participants/${pid}/mute`, {}, 409, "voice: mute in an ended session")) === "session_not_live", "ended session: mute is 409 too");
   } finally {
     m.server.close();
     base = saved;

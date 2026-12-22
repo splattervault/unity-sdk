@@ -60,7 +60,7 @@ Match rooms and game clients do not need the key: players connect to the address
 - Read the key from an environment variable on the machine that runs the code: `Environment.GetEnvironmentVariable("SPLATTERVAULT_API_KEY")`.
 - Never commit the key to version control.
 - Wrap code that uses it in `#if UNITY_SERVER || UNITY_EDITOR` so it is left out of client builds (all samples do this). Note that `UNITY_SERVER` is also defined in a match room's server build, so the define keeps the key out of clients only; it does not make a match room a safe place for it.
-- **The studio calls are compile-guarded.** `StudioPlayers`, `StudioData`, `StudioStore` and the six player-server methods (`StartPlayerConnectAsync` and the rest) compile only under `UNITY_SERVER`, `UNITY_EDITOR` or the opt-in define `SPLATTERVAULT_STUDIO`. For a backend or tool build that is none of those, add `SPLATTERVAULT_STUDIO` in Player Settings > Scripting Define Symbols. `SPLATTERVAULT_STUDIO` is set per build target: set it only on the backend or tool build's own target (or in its build script), never on the target your game client builds from, or the client build compiles the studio calls too. The rest of `SplatterVaultClient` (sessions, billing, regions, pools, waiting, token verification) is not guarded, so the guard is a safety net, not a substitute for keeping the key off clients.
+- **The studio calls are compile-guarded.** `StudioPlayers`, `StudioData`, `StudioStore`, `StudioVoice` and the six player-server methods (`StartPlayerConnectAsync` and the rest) compile only under `UNITY_SERVER`, `UNITY_EDITOR` or the opt-in define `SPLATTERVAULT_STUDIO`. For a backend or tool build that is none of those, add `SPLATTERVAULT_STUDIO` in Player Settings > Scripting Define Symbols. `SPLATTERVAULT_STUDIO` is set per build target: set it only on the backend or tool build's own target (or in its build script), never on the target your game client builds from, or the client build compiles the studio calls too. The rest of `SplatterVaultClient` (sessions, billing, regions, pools, waiting, token verification) is not guarded, so the guard is a safety net, not a substitute for keeping the key off clients.
 
 ## Players: sign-in, data and store
 
@@ -404,7 +404,7 @@ Other codes: `bad_launch_args` (a launch option players may not set), `rate_limi
 
 ## Studio calls: players, player data and store from your backend
 
-Three sub-clients on `SplatterVaultClient` give your backend the same studio services the Node SDK has. They use an **organization** key, the key needs the permissions each call names, and the game must have the service switched on in the game console. Read [Where Your API Key Lives](#where-your-api-key-lives) first: they belong on an always-on server, your backend or an editor tool, never on a match room or in a game client.
+Four sub-clients on `SplatterVaultClient` (`StudioPlayers`, `StudioData`, `StudioStore` and `StudioVoice`) give your backend the same studio services the Node SDK has. They use an **organization** key, the key needs the permissions each call names, and the game must have the service switched on in the game console. Read [Where Your API Key Lives](#where-your-api-key-lives) first: they belong on an always-on server, your backend or an editor tool, never on a match room or in a game client.
 
 They are compiled only under `UNITY_SERVER`, `UNITY_EDITOR` or the define `SPLATTERVAULT_STUDIO` (Player Settings > Scripting Define Symbols, for a backend or tool build that is none of those). `SPLATTERVAULT_STUDIO` is set per build target: set it only on the backend or tool build's own target (or in its build script), never on the target your game client builds from, or the client build compiles the studio calls too. Their request and answer models (`StudioSignInRequest`, `DataOp`, `StoreGrantRequest` and the rest) exist in every build: they are plain data and hold no key.
 
@@ -499,6 +499,28 @@ for (StoreHistoryPage page = await history.NextAsync(); page != null; page = awa
 ```
 
 Also: `PurchaseAsync`, `UpdateItemAsync`, `ReverseAsync` (each takes an optional `idempotencyKey`), `GetHistoryAsync` (one page), `SyncMetaPurchasesAsync` (never sent again), and the bulk `ImportCatalogAsync` and `ImportHoldingsAsync`.
+
+### Voice (`client.StudioVoice`)
+
+Voice chat for a live session of a game your organization owns: grant a voice key to each player, then change them while the match runs. Server side only: a player's game client or browser gets only its own grant (`grant.ToString(Formatting.None)`), never your key. Every call takes `orgId` or falls back to `client.OrganizationId`, and a `participantId` is the 16 lowercase hex characters a grant answered with (anything else throws `ArgumentException` before sending).
+
+```csharp
+#if UNITY_SERVER || UNITY_EDITOR
+VoiceGrantResponse grants = await client.StudioVoice.GrantAsync(sessionId, new VoiceGrantRequest
+{
+    players = new List<VoiceGrantPlayer> { new VoiceGrantPlayer { externalId = "user-981", displayName = "Nova", gameRef = "user-981", team = "red" } }
+});
+VoiceGrantResult nova = grants.grants[0];
+if (nova.ok) SendToThatPlayerOnly(nova.grant.ToString(Formatting.None)); // a refused player has ok false and an error such as spectators_full
+
+await client.StudioVoice.MuteAsync(sessionId, nova.participantId);                                        // every room; pass scopes for "session" or "team"
+await client.StudioVoice.UpdateAsync(sessionId, nova.participantId, new VoiceParticipantUpdate { team = "blue" }); // clearTeam = true clears it
+await client.StudioVoice.KickAsync(sessionId, nova.participantId, "removed by the host");
+VoiceBatchAnswer batch = await client.StudioVoice.BatchAsync(sessionId, new List<VoiceBatchOp> { new VoiceBatchOp { participantId = nova.participantId, op = "unmute" } }); // 1 to 64 ops
+#endif
+```
+
+A refused player of a grant or a refused op of a batch does not throw: read `ok` and `error` of each entry. Other refusals throw `SvApiException`, and `ErrorCode` is the voice code (`participant_not_found`, `session_not_live`, `too_many_ops`, `rate_limited`, ...). Mute, unmute and update are sent again after a failure that may pass; grant, revoke, kick and batch never are, so read `IsOutcomeUnknown`. Spectators: the relay roster has no spectator flag; mark spectators from your own grant list (`spectator = true`, matched by `gameRef`). The Voice Server sample shows the whole flow.
 
 ## Waiting for a session: `WaitUntilReadyAsync`
 
@@ -1117,7 +1139,7 @@ new SplatterVaultClient(string apiKey, SvClientOptions options, int? organizatio
 | `ListServerPoolsAsync(organizationId?)` | `List<ServerPool>` | Your server pools |
 | `GetKeyOrgCreditsAsync(organizationId?)`, `GetKeyOrgSubscriptionsAsync(organizationId?)` | `OrgCreditStats`, `List<Subscription>` | Billing of the key's organization |
 | `VerifyPlayerTokenAsync(token, gameId)` | `PlayerTokenClaims` | Check a player token on the server, no key ([details](#verify-player-tokens)) |
-| `StudioPlayers`, `StudioData`, `StudioStore` | sub-clients | Studio calls ([details](#studio-calls-players-player-data-and-store-from-your-backend)); `UNITY_SERVER`, `UNITY_EDITOR` or `SPLATTERVAULT_STUDIO` only |
+| `StudioPlayers`, `StudioData`, `StudioStore`, `StudioVoice` | sub-clients | Studio calls ([details](#studio-calls-players-player-data-and-store-from-your-backend)); `UNITY_SERVER`, `UNITY_EDITOR` or `SPLATTERVAULT_STUDIO` only |
 | `GetCreditBalanceAsync()` | `CreditBalance` | Get personal credit balance |
 | `GetCreditStatsAsync()` | `CreditStats` | Get detailed credit stats |
 | `GetSubscriptionAsync()` | `SubscriptionDetails` | Get subscription info |

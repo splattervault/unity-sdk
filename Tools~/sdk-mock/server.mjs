@@ -16,7 +16,7 @@ import fs from "node:fs";
 import { isIP } from "node:net";
 import { fileURLToPath } from "node:url";
 
-export const MOCK_VERSION = "0.4.0";
+export const MOCK_VERSION = "0.5.0";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Fixed test fixtures
@@ -243,7 +243,7 @@ const platformInternal = () => ({ status: 500, headers: {},
     status: 500, errors: [] } });
 // Paths whose refusals (and injected faults) take the platform shape.
 const isSessionPath = (path) => /^\/rest\/(?:credits\/sessions|game-sessions|subscriptions\/sessions)(?:\/|$)/i.test(path);
-const isPlatformPath = (path) => isSessionPath(path) || /^\/rest\/regions(?:\/|$)/i.test(path);
+const isPlatformPath = (path) => isSessionPath(path) || /^\/rest\/regions(?:\/|$)/i.test(path) || /^\/rest\/organizations\/[^/]+\/voice(?:\/|$)/i.test(path);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Small helpers
@@ -348,6 +348,8 @@ export function createMock(options = {}) {
       activations: new Map(), authCodes: new Map(), svAccounts: new Map(),
       // Game-server sessions by id (ids from 9001), and how new ones move on (SESSION_DEFAULTS).
       sessions: new Map(), sessionSeq: 9000,
+      // Voice grants by session id (externalId -> the player's newest grant and its mutes).
+      voice: new Map(),
       faults: [], faultSeq: 0, requests: [], requestSeq: 0, rate: new Map()
     };
     for (const [k, v] of SEED_GAME_DATA) s.gameData.set(k, { value: v, version: ++s.gameCounter, updatedAt: iso(now()) });
@@ -1673,6 +1675,333 @@ export function createMock(options = {}) {
     return { status: 200, body: { message: "Session deleted and droplet destroyed", session: sessionOut(s) } };
   });
 
+  // ---- Voice (studio backend): /organizations/{orgId}/voice/sessions/{sessionId}/... --------------------------------
+  // The API's VoiceGrantService and VoiceLiveControlService, with no voice server behind them: the voice keys are
+  // random strings, no token is ever issued, and nothing is sent to a relay. One game, one organization (TEST.orgId),
+  // the game's voice settings fixed (README): session and team rooms on, proximity off, maxSpectators 8, teens and
+  // adults, device keys optional.
+  const VOICE_MAX_SPECTATORS = 8;
+  const VOICE_MAX_TEAMS = 8;
+  const VOICE_TEAM_RE = /^[a-z0-9_-]{1,16}$/;
+  const VOICE_PID_RE = /^[0-9a-f]{16}$/;
+  const VOICE_SCOPES = ["proximity", "session", "team"]; // the API's plan order
+  const VOICE_NAMEABLE_SCOPES = ["session", "team"];
+  const VOICE_BATCH_OPS = ["mute", "unmute", "kick", "update"];
+  const VOICE_KEY_LIFETIME_MS = 12 * 3600 * 1000;
+
+  /** A voice refusal: the platform's body, code in errors[0] (a thrown one is also a per-op result in a batch). */
+  class VoiceError extends Error {
+    constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+  }
+  const voiceFail = (status, code, message) => { throw new VoiceError(status, code, message); };
+  /** Runs a voice handler: a VoiceError becomes the platform's answer. */
+  const voiceRoute = (fn) => (ctx) => {
+    try { return fn(ctx); } catch (e) {
+      if (e instanceof VoiceError) return platformErr(e.status, e.message, e.code);
+      throw e;
+    }
+  };
+
+  const voiceTeamKey = (v) => {
+    if (typeof v !== "string" && typeof v !== "number") return null;
+    const s = String(v).trim().toLowerCase().replace(/\s+/g, "-");
+    return VOICE_TEAM_RE.test(s) ? s : null;
+  };
+  const voiceExternalId = (v) => {
+    if (typeof v !== "string" && typeof v !== "number") return null;
+    const s = String(v).trim();
+    return s.length >= 1 && s.length <= 128 && !/[\p{Cc}\p{Cf}]/u.test(s) ? s : null;
+  };
+  const voiceDisplayName = (v) => {
+    if (typeof v !== "string") return null;
+    const s = [...v.replace(/<[^>]*>/g, "").replace(/\p{Cc}/gu, "").replace(/\s+/g, " ").trim()].slice(0, 32).join("").trim();
+    return s.length > 0 ? s : null;
+  };
+  /** The API's parseChannelRights: null (none), "invalid", or 1-2 rights, session first. */
+  function voiceRights(input) {
+    if (input === undefined || input === null) return null;
+    if (!Array.isArray(input) || input.length < 1 || input.length > 2) return "invalid";
+    const by = new Map();
+    for (const r of input) {
+      if (!isObj(r) || Object.keys(r).some((k) => k !== "scope" && k !== "speak" && k !== "listen")) return "invalid";
+      if (r.scope !== "session" && r.scope !== "team") return "invalid";
+      if ((r.speak !== undefined && typeof r.speak !== "boolean") || (r.listen !== undefined && typeof r.listen !== "boolean")) return "invalid";
+      if (by.has(r.scope)) return "invalid";
+      by.set(r.scope, { scope: r.scope, speak: r.speak ?? true, listen: r.listen ?? true });
+    }
+    return ["session", "team"].flatMap((sc) => (by.has(sc) ? [by.get(sc)] : []));
+  }
+  /**
+   * The channels a grant's next token would carry (the API's planChannels, session and team only): a spectator
+   * listens to the session room and talks in its team room; an observer never talks; stored rights narrow, and a
+   * room they do not list is closed.
+   */
+  function voicePlan(g) {
+    const out = [];
+    for (const scope of VOICE_NAMEABLE_SCOPES) {
+      if (scope === "team" && !g.team) continue;
+      let { speak, listen } = g.spectator && scope === "session" ? { speak: false, listen: true } : { speak: true, listen: true };
+      if (g.channels) {
+        const r = g.channels.find((x) => x.scope === scope);
+        if (!r) continue;
+        speak = speak && r.speak;
+        listen = listen && r.listen;
+      }
+      speak = speak && !g.observer;
+      if (!speak && !listen) continue;
+      out.push({ scope, speak, listen });
+    }
+    return out;
+  }
+  const voiceDeviceKeyOk = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{43}$/.test(v) && Buffer.from(v, "base64url").length === 32;
+
+  const voiceOf = (sessionId) => {
+    let v = state.voice.get(sessionId);
+    if (!v) { v = new Map(); state.voice.set(sessionId, v); } // externalId -> the player's newest grant and its mutes
+    return v;
+  };
+  const voiceById = (sessionId, pid) => [...voiceOf(sessionId).values()].find((g) => g.participantId === pid);
+  const voiceLive = (g) => !g.revoked && g.expiresAt > now();
+  const voiceParticipantId = (sessionId, externalId) =>
+    crypto.createHash("sha256").update(`${TEST.orgId}:${sessionId}:${externalId}`).digest("hex").slice(0, 16);
+
+  /** The path ids (digits only: else the cast-error 400). */
+  function voiceIds(ctx) {
+    const o = sessionIdParam(ctx.params.orgId, "orgId");
+    if (o.refusal) return { refusal: o.refusal };
+    const s = sessionIdParam(ctx.params.sessionId, "sessionId");
+    if (s.refusal) return { refusal: s.refusal };
+    return { orgId: o.id, sessionId: s.id };
+  }
+  /** The API's ownedLiveSession: 404 session_not_found, 409 session_not_live (Pending or Active are live), 403 not_game_owner. */
+  function voiceSession(orgId, sessionId) {
+    const s = state.sessions.get(sessionId);
+    if (!s) voiceFail(404, "session_not_found", "Session not found");
+    if (s.status !== "Pending" && s.status !== "Active") voiceFail(409, "session_not_live", "The session is not live");
+    if (orgId !== TEST.orgId) voiceFail(403, "not_game_owner", "This organization does not own the session's game");
+    return s;
+  }
+  const voicePidCheck = (pid) => { if (typeof pid !== "string" || !VOICE_PID_RE.test(pid)) voiceFail(400, "invalid_participant_id", "participantId must be 16 hex characters"); };
+
+  function voiceScopesOf(body) {
+    const raw = isObj(body) ? body.scopes : undefined;
+    if (raw === undefined) return null;
+    if (!Array.isArray(raw) || raw.length === 0 || !raw.every((s) => typeof s === "string" && VOICE_NAMEABLE_SCOPES.includes(s))) {
+      voiceFail(400, "invalid_scopes", `scopes must be a non-empty list of ${VOICE_NAMEABLE_SCOPES.join(", ")}`);
+    }
+    return [...new Set(raw)];
+  }
+  function voiceReasonOf(body) {
+    const raw = isObj(body) ? body.reason : undefined;
+    if (raw === undefined) return null;
+    if (typeof raw !== "string" || raw.length > 200) voiceFail(400, "invalid_reason", "reason must be text of at most 200 characters");
+    return raw;
+  }
+  function voicePatchOf(body) {
+    const b = isObj(body) ? body : {};
+    if (b.team === undefined && b.observer === undefined && b.channels === undefined) voiceFail(400, "invalid_request", "Give at least one of team, observer and channels");
+    const patch = {};
+    if (b.team !== undefined) {
+      const team = b.team === null ? null : typeof b.team === "string" ? voiceTeamKey(b.team) : null;
+      if (b.team !== null && !team) voiceFail(400, "invalid_team", "team must be 1-16 characters of a-z 0-9 _ - (or null)");
+      patch.team = team;
+    }
+    if (b.observer !== undefined) {
+      if (typeof b.observer !== "boolean") voiceFail(400, "invalid_observer", "observer must be true or false");
+      patch.observer = b.observer;
+    }
+    if (b.channels !== undefined) {
+      const rights = voiceRights(b.channels);
+      if (rights === "invalid") voiceFail(400, "invalid_channels", "channels must list 1-2 of session and team (or be null)");
+      patch.channels = rights;
+    }
+    return patch;
+  }
+
+  /** Mute or unmute: acts on the player's grant of this session, revoked or kicked or not (mutes belong to the player). */
+  function voiceMute(sessionId, pid, scopes, muted) {
+    const g = voiceById(sessionId, pid);
+    if (!g) voiceFail(404, "participant_not_found", "No voice grant for that participant in this session");
+    const named = scopes ?? (muted ? VOICE_SCOPES : null);
+    if (muted) for (const s of named) g.mutedScopes.add(s);
+    else if (named) for (const s of named) g.mutedScopes.delete(s);
+    else g.mutedScopes.clear();
+    return { participantId: pid, mutedScopes: VOICE_SCOPES.filter((s) => g.mutedScopes.has(s)) };
+  }
+  function voiceKick(sessionId, pid, reason) {
+    const g = voiceById(sessionId, pid);
+    if (!g || !voiceLive(g)) voiceFail(404, "participant_not_found", "No live voice grant for that participant in this session");
+    g.revoked = true;
+    g.kicked = true;
+    g.kickReason = reason;
+    return { participantId: pid, kicked: true };
+  }
+  function voiceUpdate(sessionId, pid, patch) {
+    const g = voiceById(sessionId, pid);
+    if (!g || !voiceLive(g)) voiceFail(404, "participant_not_found", "No live voice grant for that participant in this session");
+    const next = { team: g.team, observer: g.observer, channels: g.channels };
+    if (patch.team !== undefined) {
+      // A spectator keeps its team and nobody else takes the reserved one.
+      if (g.spectator ? patch.team !== g.team : patch.team === "spectators") {
+        voiceFail(400, "invalid_team", "A spectator's team can't change, and the spectators team is set by spectator grants only");
+      }
+      next.team = patch.team;
+    }
+    if (patch.observer !== undefined) next.observer = patch.observer;
+    if (patch.channels !== undefined) next.channels = patch.channels;
+    const sameRights = (a, b) => (a === null || b === null ? a === b : a.length === b.length && a.every((r, i) => r.scope === b[i].scope && r.speak === b[i].speak && r.listen === b[i].listen));
+    const answer = () => ({ participantId: pid, ver: g.ver, team: g.team, observer: g.observer, channels: voicePlan(g) });
+    // A patch that changes nothing keeps the ver.
+    if (next.team === g.team && next.observer === g.observer && sameRights(next.channels, g.channels)) return answer();
+    if (next.team && next.team !== g.team) {
+      const teams = new Set([...voiceOf(sessionId).values()].filter((o) => o !== g && voiceLive(o) && o.team).map((o) => o.team));
+      if (!teams.has(next.team) && teams.size >= VOICE_MAX_TEAMS) voiceFail(409, "too_many_teams", `At most ${VOICE_MAX_TEAMS} teams per session`);
+    }
+    if (voicePlan({ ...g, ...next }).length === 0) voiceFail(400, "no_voice_channels", "No voice channel would be open to this player");
+    Object.assign(g, next);
+    g.ver++;
+    return answer();
+  }
+
+  route("POST", "/rest/organizations/{orgId}/voice/sessions/{sessionId}/grants", voiceRoute((ctx) => {
+    const ids = voiceIds(ctx);
+    if (ids.refusal) return ids.refusal;
+    if (noKey(ctx)) return platformErr(401);
+    const b = ctx.body;
+    if (!isObj(b) || !Array.isArray(b.players) || b.players.length === 0) voiceFail(400, "invalid_request", "players must be a non-empty list");
+    if (b.players.length > 64) voiceFail(400, "too_many_players", "At most 64 players per call");
+    if (b.scopes !== undefined && b.scopes !== null &&
+      (!Array.isArray(b.scopes) || !b.scopes.every((s) => typeof s === "string" && VOICE_SCOPES.includes(s)))) {
+      voiceFail(400, "invalid_scopes", `scopes must list any of ${VOICE_SCOPES.join(", ")}`);
+    }
+    const s = voiceSession(ids.orgId, ids.sessionId);
+    const results = [];
+    const valid = [];
+    const seen = new Set();
+    b.players.forEach((raw, index) => {
+      const p = isObj(raw) ? raw : {};
+      const externalId = voiceExternalId(p.externalId);
+      const refuse = (error) => { results[index] = { externalId: externalId ?? null, ok: false, error }; };
+      if (!externalId) return refuse("invalid_external_id");
+      if (seen.has(externalId)) return refuse("duplicate_player");
+      seen.add(externalId);
+      const displayName = voiceDisplayName(p.displayName);
+      if (!displayName) return refuse("invalid_display_name");
+      if (p.gameRef !== undefined && p.gameRef !== null && p.gameRef !== "" &&
+        ((typeof p.gameRef !== "string" && typeof p.gameRef !== "number") || !/^[\x20-\x7e]{0,64}$/.test(String(p.gameRef).trim()))) return refuse("invalid_game_ref");
+      let team = null;
+      if (p.team !== undefined && p.team !== null && p.team !== "") {
+        team = voiceTeamKey(p.team);
+        if (!team) return refuse("invalid_team");
+      }
+      if (p.spectator !== undefined && typeof p.spectator !== "boolean") return refuse("invalid_spectator");
+      const spectator = p.spectator === true;
+      if (spectator) {
+        if (team !== null && team !== "spectators") return refuse("invalid_team");
+        team = "spectators";
+      } else if (team === "spectators") return refuse("invalid_team"); // reserved for spectator grants
+      if (p.ageCategory !== undefined && p.ageCategory !== null && !["CH", "TN", "AD"].includes(p.ageCategory)) return refuse("invalid_age_category");
+      const ageCategory = p.ageCategory ?? "TN";
+      if (ageCategory === "CH") return refuse("age_policy"); // the game's childVoice setting is off
+      if (p.observer !== undefined && typeof p.observer !== "boolean") return refuse("invalid_observer");
+      if (p.devicePublicKey !== undefined && p.devicePublicKey !== null && !voiceDeviceKeyOk(p.devicePublicKey)) return refuse("invalid_device_key");
+      if (p.platform !== undefined && p.platform !== null && !(typeof p.platform === "string" && VOICE_TEAM_RE.test(p.platform.trim().toLowerCase()))) return refuse("invalid_platform");
+      const channels = voiceRights(p.channels);
+      if (channels === "invalid") return refuse("invalid_channels");
+      const row = { externalId, team, spectator, observer: p.observer === true, channels, ageCategory };
+      if (voicePlan(row).length === 0) return refuse("no_voice_channels");
+      valid.push({ index, row });
+    });
+    // Capacity (the API's capacityPlan): spectators are counted apart (maxSpectators), at most 8 teams.
+    const v = voiceOf(s.id);
+    const live = [...v.values()].filter(voiceLive);
+    const players = new Set(live.filter((g) => !g.spectator).map((g) => g.externalId));
+    const spectators = new Set(live.filter((g) => g.spectator).map((g) => g.externalId));
+    const replacing = new Set(valid.map((x) => x.row.externalId));
+    const teams = new Set(live.filter((g) => g.team && !replacing.has(g.externalId)).map((g) => g.team));
+    for (const { index, row } of valid) {
+      const [into, from] = row.spectator ? [spectators, players] : [players, spectators];
+      if (row.spectator && !into.has(row.externalId) && into.size >= VOICE_MAX_SPECTATORS) {
+        results[index] = { externalId: row.externalId, ok: false, error: "spectators_full" };
+        continue;
+      }
+      if (row.team && !teams.has(row.team) && teams.size >= VOICE_MAX_TEAMS) {
+        results[index] = { externalId: row.externalId, ok: false, error: "too_many_teams" };
+        continue;
+      }
+      from.delete(row.externalId);
+      into.add(row.externalId);
+      if (row.team) teams.add(row.team);
+      const old = v.get(row.externalId);
+      const expiresAt = now() + VOICE_KEY_LIFETIME_MS;
+      // A new grant replaces the player's old one and lifts a kick; the player's mutes stay.
+      v.set(row.externalId, { ...row, participantId: voiceParticipantId(s.id, row.externalId), ver: 0, revoked: false, kicked: false, kickReason: null,
+        mutedScopes: old?.mutedScopes ?? new Set(), expiresAt });
+      results[index] = { externalId: row.externalId, ok: true, participantId: voiceParticipantId(s.id, row.externalId), team: row.team,
+        spectator: row.spectator, ageCategory: row.ageCategory,
+        grant: { v: 1, voiceKey: "svv1." + b64url(crypto.randomBytes(32)), sessionId: s.id, expiresAt: iso(expiresAt) } };
+    }
+    return { status: 200, body: { sessionId: s.id, trustLevel: "studio", grants: results } };
+  }));
+
+  // Registered before the {participantId} routes: "batch" is a path segment of its own.
+  route("POST", "/rest/organizations/{orgId}/voice/sessions/{sessionId}/participants/batch", voiceRoute((ctx) => {
+    const ids = voiceIds(ctx);
+    if (ids.refusal) return ids.refusal;
+    if (noKey(ctx)) return platformErr(401);
+    const ops = isObj(ctx.body) ? ctx.body.ops : undefined;
+    if (!Array.isArray(ops) || ops.length === 0) voiceFail(400, "invalid_request", "ops must be a non-empty list");
+    if (ops.length > 64) voiceFail(400, "too_many_ops", "At most 64 ops per call");
+    if (!ops.every((o) => isObj(o) && typeof o.participantId === "string" && VOICE_BATCH_OPS.includes(o.op))) {
+      voiceFail(400, "invalid_request", `Each op needs a participantId and an op of ${VOICE_BATCH_OPS.join(", ")}`);
+    }
+    const s = voiceSession(ids.orgId, ids.sessionId);
+    const results = ops.map((op) => {
+      const participantId = op.participantId;
+      try {
+        voicePidCheck(participantId);
+        let result;
+        if (op.op === "mute" || op.op === "unmute") result = voiceMute(s.id, participantId, voiceScopesOf(op), op.op === "mute");
+        else if (op.op === "kick") result = voiceKick(s.id, participantId, voiceReasonOf(op));
+        else result = voiceUpdate(s.id, participantId, voicePatchOf(op));
+        return { participantId, ok: true, result };
+      } catch (e) {
+        if (e instanceof VoiceError) return { participantId, ok: false, error: { code: e.code, message: e.message } };
+        throw e;
+      }
+    });
+    return { status: 200, body: { results } };
+  }));
+
+  /** One participant route: ids, key, the participant id, then the session, then `act` (it reads the body first). */
+  const voiceParticipantRoute = (act) => voiceRoute((ctx) => {
+    const ids = voiceIds(ctx);
+    if (ids.refusal) return ids.refusal;
+    if (noKey(ctx)) return platformErr(401);
+    const pid = ctx.params.participantId;
+    voicePidCheck(pid);
+    const s = voiceSession(ids.orgId, ids.sessionId);
+    return { status: 200, body: act(s.id, pid, ctx.body) };
+  });
+  const VOICE_P = "/rest/organizations/{orgId}/voice/sessions/{sessionId}/participants/{participantId}";
+  route("POST", VOICE_P + "/mute", voiceParticipantRoute((sid, pid, body) => voiceMute(sid, pid, voiceScopesOf(body), true)));
+  route("POST", VOICE_P + "/unmute", voiceParticipantRoute((sid, pid, body) => voiceMute(sid, pid, voiceScopesOf(body), false)));
+  route("POST", VOICE_P + "/kick", voiceParticipantRoute((sid, pid, body) => voiceKick(sid, pid, voiceReasonOf(body))));
+  route("PATCH", VOICE_P, voiceParticipantRoute((sid, pid, body) => voiceUpdate(sid, pid, voicePatchOf(body))));
+
+  // Revoke needs no live session (a player stays revocable after the match) and answers another organization's
+  // session, an unknown session and an unknown player alike: 404 participant_not_found.
+  route("DELETE", VOICE_P, voiceRoute((ctx) => {
+    const ids = voiceIds(ctx);
+    if (ids.refusal) return ids.refusal;
+    if (noKey(ctx)) return platformErr(401);
+    voicePidCheck(ctx.params.participantId);
+    const g = ids.orgId === TEST.orgId && state.sessions.has(ids.sessionId) ? voiceById(ids.sessionId, ctx.params.participantId) : undefined;
+    if (!g || !voiceLive(g)) voiceFail(404, "participant_not_found", "No live voice grant for that participant in this session");
+    g.revoked = true;
+    return { status: 200, body: { revoked: 1 } };
+  }));
+
   // ---- Store -----------------------------------------------------------------------------------------------------
   route("GET", "/rest/store/catalog", () => { requireStore(); return { status: 200, body: catalogOut() }; }, { auth: true });
   route("GET", "/rest/store/me", (ctx) => { requireStore(); return { status: 200, body: holdingsOut(ctx.auth.player) }; }, { auth: true });
@@ -1927,6 +2256,13 @@ export function createMock(options = {}) {
   }
   const sessionControlOut = (s) => ({ ...sessionOut(s, { connection: true }), polls: s.polls, registered: s.registeredAt !== null,
     settings: { ...s.cfg }, request: clone(s.request) });
+  // The voice state of one session (a pattern path: handled in the control lookup).
+  const voiceControl = (sessionId) => {
+    if (!state.sessions.has(sessionId)) fail("not_found", "No such session.");
+    return { participants: [...voiceOf(sessionId).values()].map((g) => ({ participantId: g.participantId, externalId: g.externalId, team: g.team,
+      observer: g.observer, spectator: g.spectator, channels: clone(g.channels), mutedScopes: VOICE_SCOPES.filter((x) => g.mutedScopes.has(x)),
+      kicked: g.kicked, ver: g.ver, revoked: g.revoked })) };
+  };
   control("GET", "/__mock/sessions", () => ({ sessions: [...state.sessions.values()].sort((a, b) => a.id - b.id).map(sessionControlOut),
     defaults: { ...state.cfg.sessions } }));
   control("POST", "/__mock/sessions/config", (b) => {
@@ -2179,7 +2515,8 @@ export function createMock(options = {}) {
 
     // Controls are never logged and never faulted.
     if (path.startsWith("/__mock/")) {
-      const fn = controls.get(method + " " + path.replace(/\/+$/, ""));
+      const voiceAt = method === "GET" ? /^\/__mock\/voice\/sessions\/(\d{1,15})\/?$/.exec(path) : null;
+      const fn = voiceAt ? () => voiceControl(Number(voiceAt[1])) : controls.get(method + " " + path.replace(/\/+$/, ""));
       const { raw } = await readBody(req, 1024 * 1024);
       let body;
       try { body = raw ? JSON.parse(raw) : undefined; } catch { return send(res, { status: 400, body: { error: "bad_request", message: "The request body is not valid JSON." } }, method, headers); }

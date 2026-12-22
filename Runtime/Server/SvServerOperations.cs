@@ -170,6 +170,17 @@ namespace SplatterVault
             // "re-running a file changes nothing" (catalog); holdings: "the same row again is unchanged" (once per source).
             Add(list, "store.studio.importCatalog", "POST", "/store/studio/imports/catalog", SvRetryMode.Safe, timeoutMs: Import);
             Add(list, "store.studio.importHoldings", "POST", "/store/studio/imports/holdings", SvRetryMode.Safe, timeoutMs: Import);
+
+            // ── Voice (studio backend): grants and live changes for a session's voice ─────────────────────────────────────
+            // Mute, unmute and update leave the same state when repeated, so they are resent; a grant, a revoke, a kick and a
+            // batch are never resent (a second send may change what the first did).
+            Add(list, "voice.grant", "POST", "/organizations/{orgId}/voice/sessions/{sessionId}/grants", SvRetryMode.Never);
+            Add(list, "voice.revoke", "DELETE", "/organizations/{orgId}/voice/sessions/{sessionId}/participants/{participantId}", SvRetryMode.Never);
+            Add(list, "voice.mute", "POST", "/organizations/{orgId}/voice/sessions/{sessionId}/participants/{participantId}/mute", SvRetryMode.Safe);
+            Add(list, "voice.unmute", "POST", "/organizations/{orgId}/voice/sessions/{sessionId}/participants/{participantId}/unmute", SvRetryMode.Safe);
+            Add(list, "voice.kick", "POST", "/organizations/{orgId}/voice/sessions/{sessionId}/participants/{participantId}/kick", SvRetryMode.Never);
+            Add(list, "voice.updateParticipant", "PATCH", "/organizations/{orgId}/voice/sessions/{sessionId}/participants/{participantId}", SvRetryMode.Safe);
+            Add(list, "voice.batch", "POST", "/organizations/{orgId}/voice/sessions/{sessionId}/participants/batch", SvRetryMode.Never);
             return list;
         }
     }

@@ -32,7 +32,10 @@ namespace SplatterVault.Core.Tests
             "studioData.clearPlayerData",
             "studioData.getPlayersData",
             "studioData.importData",
-            "studioData.resolvePlayers"
+            "studioData.resolvePlayers",
+            "voice.mute",
+            "voice.unmute",
+            "voice.updateParticipant"
         };
 
         private sealed class SpecOp
@@ -104,9 +107,9 @@ namespace SplatterVault.Core.Tests
         }
 
         [TestMethod]
-        public void TableHas60Operations()
+        public void TableHas67Operations()
         {
-            Assert.AreEqual(60, SvServerOperations.All.Count);
+            Assert.AreEqual(67, SvServerOperations.All.Count);
         }
 
         [TestMethod]

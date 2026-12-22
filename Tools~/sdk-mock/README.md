@@ -9,7 +9,8 @@ A local, stateful, dependency-free (Node 18+, ESM, `node:http`) mock of the **pl
 operation of the API description tagged `Player sign-in`, `Player data` or `Store` that a game client may call
 (`playerToken` or no credential), the public region areas (`GET /regions/areas`), the keyed player areas
 (`POST /regions/player-areas`), the keyed ready times (`GET /regions/ready-times`) and the keyed game-server session
-routes a matchmaker drives (create, list, get, stop, delete while pending), mounted under `/rest`. Where the API
+routes a matchmaker drives (create, list, get, stop, delete while pending), and the studio-backend voice routes
+(grant, mute, unmute, kick, update, batch, revoke), mounted under `/rest`. Where the API
 reference leaves a behaviour open, the mock does what the real API does; the differences are listed below.
 
 From the repository root (in the Unity SDK the folder is `Tools~/sdk-mock`, which Unity does not import):
@@ -196,10 +197,49 @@ required`). Refusals are the platform's shape, `{ name, message, status, errors 
   `connection` key), the session `Not Active` (its `stopReason` stays null, as the API's); not Pending or Scheduled →
   400 `Can only delete pending or scheduled sessions`; unknown → 404 `Game session not found`.
 
+### Voice routes (studio backend, mock 0.5.0)
+
+All below `/organizations/{orgId}/voice/sessions/{sessionId}`, keyed (any `X-API-Key`; none is 401), answering as the
+API does (the platform error shape, the code in `errors[0].code`). Only organization `77` (`test.orgId`) may call; the
+session must be one this mock created and still `Pending` or `Active` (the API's live states).
+
+| Route | Answer |
+|---|---|
+| `POST /grants` | `{sessionId, trustLevel: "studio", grants}`: one result per player, a refusal is `{externalId, ok: false, error}` |
+| `POST /participants/{participantId}/mute`, `.../unmute` | `{participantId, mutedScopes}` (sorted `proximity, session, team`) |
+| `POST /participants/{participantId}/kick` | `{participantId, kicked: true}` |
+| `PATCH /participants/{participantId}` | `{participantId, ver, team, observer, channels}` |
+| `POST /participants/batch` | `{results}`: `{participantId, ok: true, result}` or `{participantId, ok: false, error: {code, message}}` |
+| `DELETE /participants/{participantId}` | `{revoked: 1}` |
+
+- Order of refusals, as the API: a bad `participantId` (400 `invalid_participant_id`), the session (404 `session_not_found`,
+  409 `session_not_live`), the organization (403 `not_game_owner`), the body (400 `invalid_scopes`, `invalid_reason`,
+  `invalid_team`, `invalid_observer`, `invalid_channels`, `invalid_request`), the participant (404
+  `participant_not_found`). A grant checks its body first (`players` empty: 400 `invalid_request`, over 64: 400
+  `too_many_players`). A batch checks its shape first (empty: 400 `invalid_request`, over 64: 400 `too_many_ops`, a
+  malformed op: 400 `invalid_request` for the whole call); a refused op is its own result.
+- Per player in a grant: `invalid_external_id` (1 to 128 visible characters), `duplicate_player`, `invalid_display_name`,
+  `invalid_game_ref`, `invalid_team` (`/^[a-z0-9_-]{1,16}$/` after lower-casing, and the reserved `spectators` team without
+  `spectator: true`), `invalid_spectator`, `invalid_age_category`, `age_policy` (`CH`), `invalid_observer`,
+  `invalid_device_key`, `invalid_platform`, `invalid_channels`, `no_voice_channels`, `too_many_teams` (8 teams) and
+  `spectators_full` (8 spectators).
+- `participantId` is the first 16 hex characters of `sha256("77:<sessionId>:<externalId>")`. The voice key is `svv1.` and 43
+  random base64url characters, valid 12 hours. A new grant for a player replaces the old one (same `participantId`, a new
+  key, `ver` 0), lifts a kick and keeps the player's mutes.
+- Mutes belong to the player in the session: they survive a re-grant, and mute and unmute still reach a player whose grant
+  was revoked or kicked (as the API); kick, update and revoke need a live grant (404 `participant_not_found` otherwise).
+  Without `scopes` a mute names every scope, `proximity` included.
+- An update with nothing to change keeps `ver`; a spectator's team cannot change and nobody enters `spectators` by update
+  (`invalid_team`); a ninth team is 409 `too_many_teams`. `channels` in the answer are the effective rights the player's
+  next token would carry (session and team only), not only the stored ones.
+- Control: `GET /__mock/voice/sessions/{sessionId}` answers `{participants: [{participantId, externalId, team, observer,
+  spectator, channels, mutedScopes, kicked, ver, revoked}]}` (`channels` is the stored rights or null); 404 `not_found` for a
+  session the mock does not have. `POST /__mock/reset` clears it.
+
 **Not served**: every studio-backend operation (`orgApiKey`: `/player-auth/studio*`, `/store/studio/*`,
 `/studio-data/*`) and every other `/rest` path answer the studio shape, 404 `{error: "not_found", message}`. Under the
 platform paths the mock serves in part (`/credits/sessions*`, `/game-sessions/*`, `/subscriptions/sessions*`,
-`/regions/*`) a route it does not serve (rename, reschedule, cancel-schedule, subscription session create and list,
+`/regions/*`, `/organizations/{orgId}/voice/*`) a route it does not serve (rename, reschedule, cancel-schedule, subscription session create and list,
 `GET /game-sessions/my-sessions`, `POST /regions/nearest`, ...) answers Ts.ED's 404 `{name: "NOT_FOUND", message:
 "Resource \"<path>\" not found", status: 404, errors: []}`, as the API answers a route it does not have. Game clients
 must never call the org-key ones.
@@ -292,6 +332,7 @@ must never call the org-key ones.
 | `GET /__mock/emails`, `GET /__mock/players` | What was "emailed"; a summary of players |
 | `GET /__mock/sessions` | `{sessions, defaults}`: every game-server session (oldest first) as the API answers it, plus `polls` (GETs so far), `settings` (how it moves on) and `request` (the create body as sent, `playerIps` included), and the settings new sessions get |
 | `POST /__mock/sessions/config` | `{activeAfterPolls?, registerAfterPolls?, readyAfterPolls?, endAfterPolls?, stopReason?, host?, browserUrl?, readyField?, reset?}`: the settings of sessions created from now on (`reset: true` first restores `{activeAfterPolls: 1, registerAfterPolls: 2, readyAfterPolls: 2, host: "ip", browserUrl: false, readyField: true, endAfterPolls: null, stopReason: null}`). Poll counts are whole numbers or null (never); `host` is `"ip"` or `"hostname"`; anything else is 400 |
+| `GET /__mock/voice/sessions/{sessionId}` | The voice state of a session: `{participants: [{participantId, externalId, team, observer, spectator, channels, mutedScopes, kicked, ver, revoked}]}` (404 `not_found` for an unknown session) |
 | `POST /__mock/sessions/set` | `{id, ...the same settings, polls?, status?: "Active" \| "Not Active", registered?: true, ready?: true, deadlinePassed?: true, readyDeadlineAt?: "<ISO 8601>" \| null}`: one session's settings, and moves it now: `Active` (gets its address), `registered: true` (Active and registered: `readyDeadlineAt` = now + 300 s), `ready: true` (Active, registered and ready), `Not Active` (ended with its `stopReason`, default `PROCESS_EXIT`). `deadlinePassed: true` back-dates `readyDeadlineAt` to one second ago, `readyDeadlineAt` sets it as given; both count the server as registered (a later poll keeps that deadline); `readyDeadlineAt: null` clears it and the registration. The answer (and `GET /__mock/sessions`) adds `registered`. 404 for an unknown id |
 
 Faults: `POST /__mock/fault` with
@@ -308,7 +349,7 @@ Faults: `POST /__mock/fault` with
   - On the player routes the body is `{error, message}` (`error`, else `code`, else the default code: 400
     `bad_request`, 401 `unauthorized`, 403 `forbidden`, 404 `not_found`, 409 `conflict`, 429 `rate_limited`, 500
     `internal_error`, 502 `provider_unavailable`, 503 `data_busy` on `/player-data`, else `player_sign_in_disabled`).
-  - On the platform routes (`/credits/sessions`, `/game-sessions`, `/subscriptions/sessions`, `/regions`) it is the
+  - On the platform routes (`/credits/sessions`, `/game-sessions`, `/subscriptions/sessions`, `/regions`, `/organizations/{orgId}/voice`) it is the
     platform's `{name, message, status, errors}`. Only `code` gives it a code (`error` is ignored there): then `code`
     is at the top level and `errors` is `[{code, message}]`, as the API's organization-key limits answer (e.g.
     `{"status":429,"code":"api_key_rate_limit","retryAfter":2}`); without one `errors` is `[]`.
@@ -388,6 +429,16 @@ Faults: `POST /__mock/fault` with
   - Path ids: the mock takes digits only (anything else is the cast-error 400). The API casts with `Number()`, so
     `-1` is a 404, `1e3` is session 1000, and other numeric spellings reach the database.
   - A `status` filter given twice (`?status=a&status=b`) uses the first value; the API fails on the array.
+- Voice routes: no voice server stands behind them, so nothing is relayed and no join token is ever issued; the voice
+  keys are random strings (`svv1.` plus 43 characters) that nothing accepts. One game and one organization (`77`) in
+  memory, with the game's voice settings fixed: session and team rooms on and proximity off, `maxSpectators` 8, teens and
+  adults (`CH` is `age_policy`), device keys optional (the API's default asks for one: `device_key_required`; a key sent is
+  checked only for its form, 32 bytes of base64url, not as an Ed25519 point), no player cap, no trust levels (always
+  `studio`), no per-key grant rate limit (429 `rate_limited` only by fault), no `voice_disabled` / `voice_not_allowed_for_session`
+  / `grant_conflict` refusals, no `api_key_game_not_allowed`. A grant's `gameRef` is validated and not kept, and keys expire
+  only by their 12 hours (the mock's clock). An update answers `channels` as the API does (the effective rights), where the
+  description calls them the stored ones. Revoke by another organization is 404 `participant_not_found` (the API hides
+  other organizations' sessions), not 403.
 - `GET /regions/areas` checks no API key (any `X-API-Key` counts as the test studio's; the API refuses an invalid
   one) and models one game's Vultr city; the API lists each game's own.
 - `POST /regions/player-areas` checks no key or token either (only that one is sent), accepts any address string

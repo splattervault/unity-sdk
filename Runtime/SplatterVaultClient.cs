@@ -1791,6 +1791,17 @@ namespace SplatterVault
             get { return LazyInitializer.EnsureInitialized(ref _studioPlayers, () => new StudioPlayersClient(this)); }
         }
 
+        private StudioVoiceClient _studioVoice;
+
+        /// <summary>
+        /// Voice chat from your backend (the Node SDK's <c>sv.voice</c>): grant voice keys to a live session's players, then
+        /// mute, unmute, kick, revoke or change them. One object per client. Server builds, the editor and SPLATTERVAULT_STUDIO only.
+        /// </summary>
+        public StudioVoiceClient StudioVoice
+        {
+            get { return LazyInitializer.EnsureInitialized(ref _studioVoice, () => new StudioVoiceClient(this)); }
+        }
+
         private StudioDataClient _studioData;
 
         /// <summary>

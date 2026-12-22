@@ -1,0 +1,94 @@
+// SERVER / TOOLS CODE ONLY.
+// This sample grants and controls voice chat with your SplatterVault organization API key, so it is compiled only into
+// the Unity Editor and Unity server builds (UNITY_SERVER). Where the key belongs: an always-on server, your own
+// backend, or editor/build tools. Never put it on a match room (game variables that hold secrets can be read there) or
+// in a game client build: anyone who pulls it out can act as your organization. Use one least-privilege key per purpose.
+// A player's game client or browser gets only its own grant (grant.ToString(Formatting.None)), never the key.
+#if UNITY_SERVER || UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using UnityEngine;
+using SplatterVault;
+
+/// <summary>
+/// Voice for a live session of a game your organization owns: grant keys to the players, then mute, move or remove them.
+/// The API key is read from the SPLATTERVAULT_API_KEY environment variable of the machine running the Editor, your
+/// backend or your always-on server (never a match room); it is never stored in a serialized field, scene or prefab.
+/// </summary>
+public class VoiceMatchServer : MonoBehaviour
+{
+    private const string ApiKeyEnvVar = "SPLATTERVAULT_API_KEY";
+
+    [Tooltip("The live session whose voice you control")]
+    [SerializeField] private int sessionId;
+
+    private SplatterVaultClient client;
+
+    private async void Start()
+    {
+        var apiKey = Environment.GetEnvironmentVariable(ApiKeyEnvVar);
+        if (string.IsNullOrEmpty(apiKey))
+        {
+            Debug.LogError("Set the " + ApiKeyEnvVar + " environment variable on the machine running this server.");
+            return;
+        }
+        // CreateAsync auto-resolves the organization id for an organization key.
+        client = await SplatterVaultClient.CreateAsync(apiKey);
+    }
+
+    /// <summary>Grants voice to one player; returns what to send to THAT player's client only (it holds their voice key), or null.</summary>
+    public async Task<string> GrantPlayerAsync(string externalId, string displayName, string team)
+    {
+        var answer = await client.StudioVoice.GrantAsync(sessionId, new VoiceGrantRequest
+        {
+            players = new List<VoiceGrantPlayer>
+            {
+                new VoiceGrantPlayer { externalId = externalId, displayName = displayName, gameRef = externalId, team = team }
+            }
+        });
+        var result = answer.grants[0];
+        if (!result.ok)
+        {
+            // A refused player (such as spectators_full) does not throw: the others of the same grant still got theirs.
+            Debug.LogWarning("Voice refused " + externalId + ": " + result.error);
+            return null;
+        }
+        Debug.Log("Voice granted to " + externalId + " as participant " + result.participantId);
+        // Keep result.participantId (16 lowercase hex characters): mute, kick, revoke and update use it.
+        return result.grant.ToString(Formatting.None);
+    }
+
+    public Task MuteAsync(string participantId)
+    {
+        return client.StudioVoice.MuteAsync(sessionId, participantId); // every room; pass scopes to limit it
+    }
+
+    public Task UnmuteAsync(string participantId)
+    {
+        return client.StudioVoice.UnmuteAsync(sessionId, participantId);
+    }
+
+    /// <summary>Moves a player to another team room in place, with no new key.</summary>
+    public Task MoveToTeamAsync(string participantId, string team)
+    {
+        return client.StudioVoice.UpdateAsync(sessionId, participantId, new VoiceParticipantUpdate { team = team });
+    }
+
+    public Task KickAsync(string participantId)
+    {
+        return client.StudioVoice.KickAsync(sessionId, participantId, "removed by the host");
+    }
+
+    /// <summary>Server-mutes several players at once; a refused op is an entry with ok false, not an exception.</summary>
+    public async Task MuteManyAsync(IList<string> participantIds)
+    {
+        var ops = new List<VoiceBatchOp>();
+        foreach (var id in participantIds) ops.Add(new VoiceBatchOp { participantId = id, op = "mute" });
+        var answer = await client.StudioVoice.BatchAsync(sessionId, ops);
+        foreach (var r in answer.results)
+            if (!r.ok) Debug.LogWarning("Mute of " + r.participantId + " refused: " + r.error.code);
+    }
+}
+#endif

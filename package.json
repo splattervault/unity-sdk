@@ -58,6 +58,11 @@
       "path": "Samples~/BasicExamples"
     },
     {
+      "displayName": "Voice Server",
+      "description": "Server-side voice control: grant voice keys to a live session's players, then mute, move, kick or revoke them (your backend, an always-on server or editor tools only, never a match room or a game client; API key from the SPLATTERVAULT_API_KEY environment variable)",
+      "path": "Samples~/VoiceServer"
+    },
+    {
       "displayName": "MST Spawner",
       "description": "Server-side spawner for a Master Server Toolkit master server: starts or claims SplatterVault servers that register their own rooms (editor tools, your backend or an always-on server only; API key from SPLATTERVAULT_API_KEY)",
       "path": "Samples~/MSTIntegration"

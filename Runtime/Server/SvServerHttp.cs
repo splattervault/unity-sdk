@@ -375,7 +375,7 @@ namespace SplatterVault
         /// The error for a non-2xx answer: <see cref="SvApiException.FromResponse"/>, plus what Node's readErrorBody and
         /// errorFromAnswer read besides: the per-address rate limiter's <c>{ success: false, error: "&lt;sentence&gt;" }</c>
         /// (no code; the sentence is the message), the session routes' platform ban <c>{ banned: true, type, scopes, reason }</c>
-        /// (code <c>banned</c>), and a 429's <c>X-RateLimit-Reset</c> when it names no <c>Retry-After</c>.
+        /// (code <c>banned</c>), the voice routes' refusal code in <c>errors[0].code</c>, and a 429's <c>X-RateLimit-Reset</c> when it names no <c>Retry-After</c>.
         /// </summary>
         private SvApiException ErrorFromAnswer(SvHttpResponse answer)
         {
@@ -407,6 +407,15 @@ namespace SplatterVault
                 if (body.ContainsKey("type")) about["type"] = body["type"].DeepClone();
                 if (body.ContainsKey("scopes")) about["scopes"] = body["scopes"].DeepClone();
                 details = about;
+                changed = true;
+            }
+            else if (code == null && body != null && error.Errors is JArray errs && errs.Count > 0 &&
+                     errs[0] is JObject first && first["code"] is JValue named && named.Type == JTokenType.String &&
+                     System.Text.RegularExpressions.Regex.IsMatch((string)named, "^[a-z][a-z0-9_]{0,63}\\z"))
+            {
+                // The voice routes name a refusal in errors[0].code (the platform error body, { name, message, status, errors }),
+                // only when the body has no string `error` of its own (Node's readErrorBody).
+                code = (string)named;
                 changed = true;
             }
 

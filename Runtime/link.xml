@@ -57,6 +57,20 @@
     <type fullname="SplatterVault.ServerPool" preserve="all" />
     <type fullname="SplatterVault.StudioSignInRequest" preserve="all" />
     <type fullname="SplatterVault.PlayerSignIn" preserve="all" />
+    <type fullname="SplatterVault.VoiceChannelRight" preserve="all" />
+    <type fullname="SplatterVault.VoiceGrantPlayer" preserve="all" />
+    <type fullname="SplatterVault.VoiceGrantRequest" preserve="all" />
+    <type fullname="SplatterVault.VoiceGrantResult" preserve="all" />
+    <type fullname="SplatterVault.VoiceGrantResponse" preserve="all" />
+    <type fullname="SplatterVault.VoiceRevokeResult" preserve="all" />
+    <type fullname="SplatterVault.VoiceMuteResult" preserve="all" />
+    <type fullname="SplatterVault.VoiceKickResult" preserve="all" />
+    <type fullname="SplatterVault.VoiceParticipantUpdate" preserve="all" />
+    <type fullname="SplatterVault.VoiceParticipantUpdated" preserve="all" />
+    <type fullname="SplatterVault.VoiceBatchOp" preserve="all" />
+    <type fullname="SplatterVault.VoiceBatchError" preserve="all" />
+    <type fullname="SplatterVault.VoiceBatchResult" preserve="all" />
+    <type fullname="SplatterVault.VoiceBatchAnswer" preserve="all" />
     <type fullname="SplatterVault.SignedInPlayer" preserve="all" />
     <type fullname="SplatterVault.PlayerIdentity" preserve="all" />
     <type fullname="SplatterVault.PlayerImportRequest" preserve="all" />

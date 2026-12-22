@@ -1,0 +1,214 @@
+using System;
+using System.Collections.Generic;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace SplatterVault
+{
+    // The request and answer shapes of the voice calls (client.StudioVoice), named as the Node SDK names them. Plain JSON
+    // data that holds no key, so they compile in every build (the calls themselves are behind the studio guard), and
+    // Runtime/link.xml keeps each one for IL2CPP. Null fields are not sent.
+
+    /// <summary>One room right of a player: whether they may speak and listen in the room <see cref="scope"/> names.</summary>
+    [Serializable]
+    public class VoiceChannelRight
+    {
+        /// <summary>The room: "session" or "team".</summary>
+        public string scope;
+
+        /// <summary>May speak in the room.</summary>
+        public bool? speak;
+
+        /// <summary>May listen in the room.</summary>
+        public bool? listen;
+    }
+
+    /// <summary>One player of a grant request. Only <see cref="externalId"/> is needed; the rest is optional.</summary>
+    [Serializable]
+    public class VoiceGrantPlayer
+    {
+        /// <summary>Your own id for the player; the answer names it again.</summary>
+        public string externalId;
+        /// <summary>The name other players see.</summary>
+        public string displayName;
+        /// <summary>Your own reference for the player in the game (the relay roster shows it as <c>gameRef</c>).</summary>
+        public string gameRef;
+        /// <summary>The player's team room, when the game has teams.</summary>
+        public string team;
+        /// <summary>The player's age category.</summary>
+        public string ageCategory;
+        /// <summary>The device key of a browser player (from the voice client's getDeviceKey).</summary>
+        public string devicePublicKey;
+        /// <summary>"web" marks a browser player.</summary>
+        public string platform;
+        /// <summary>Listens to everyone but is never heard.</summary>
+        public bool? observer;
+        /// <summary>A spectator: counted against the game's maxSpectators, outside the player cap.</summary>
+        public bool? spectator;
+        /// <summary>Per-room rights; when null the player gets the game's defaults.</summary>
+        public List<VoiceChannelRight> channels;
+    }
+
+    /// <summary>A grant request (POST .../voice/sessions/{sessionId}/grants): 1 to 64 players.</summary>
+    [Serializable]
+    public class VoiceGrantRequest
+    {
+        /// <summary>The players to grant voice keys to.</summary>
+        public List<VoiceGrantPlayer> players;
+        /// <summary>Optional: the rooms to grant ("session", "team"); null for the game's rooms.</summary>
+        public List<string> scopes;
+    }
+
+    /// <summary>The answer for one player of a grant, in the order asked.</summary>
+    [Serializable]
+    public class VoiceGrantResult
+    {
+        /// <summary>Your id for the player, as sent.</summary>
+        public string externalId;
+        /// <summary>False when this player was refused (<see cref="error"/> says why, such as spectators_full); the others are not affected.</summary>
+        public bool ok;
+        /// <summary>The refusal code of this player, or null.</summary>
+        public string error;
+        /// <summary>The player's participantId: 16 lowercase hex characters, used by revoke, mute, kick and update.</summary>
+        public string participantId;
+        /// <summary>The player's team room.</summary>
+        public string team;
+        /// <summary>The player's age category.</summary>
+        public string ageCategory;
+        /// <summary>The player was granted as a spectator.</summary>
+        public bool spectator;
+        /// <summary>
+        /// The grant, as the API answered it. Forward <c>grant.ToString(Formatting.None)</c> to that player only (it holds
+        /// their voice key); never to other players, never into a log.
+        /// </summary>
+        public JObject grant;
+    }
+
+    /// <summary>The answer of a grant.</summary>
+    [Serializable]
+    public class VoiceGrantResponse
+    {
+        /// <summary>The session.</summary>
+        public int sessionId;
+        /// <summary>The trust level of the session's voice.</summary>
+        public string trustLevel;
+        /// <summary>One entry per player asked, in order.</summary>
+        public List<VoiceGrantResult> grants;
+    }
+
+    /// <summary>The answer of a revoke.</summary>
+    [Serializable]
+    public class VoiceRevokeResult
+    {
+        /// <summary>How many live grants were revoked.</summary>
+        public int revoked;
+    }
+
+    /// <summary>The answer of a mute or an unmute.</summary>
+    [Serializable]
+    public class VoiceMuteResult
+    {
+        /// <summary>The player.</summary>
+        public string participantId;
+        /// <summary>The rooms the player is now server-muted in.</summary>
+        public List<string> mutedScopes;
+    }
+
+    /// <summary>The answer of a kick.</summary>
+    [Serializable]
+    public class VoiceKickResult
+    {
+        /// <summary>The player.</summary>
+        public string participantId;
+        /// <summary>True when the player was removed.</summary>
+        public bool kicked;
+    }
+
+    /// <summary>Changes to a player (PATCH): give at least one. A spectator's team cannot be changed.</summary>
+    [Serializable]
+    public class VoiceParticipantUpdate
+    {
+        /// <summary>The new team; null leaves it as it is (see <see cref="clearTeam"/>).</summary>
+        public string team;
+        /// <summary>True sends <c>"team": null</c>, which clears the team. Not with <see cref="team"/>.</summary>
+        [JsonIgnore] public bool clearTeam;
+        /// <summary>The new observer flag; null leaves it.</summary>
+        public bool? observer;
+        /// <summary>The new room rights; null leaves them (see <see cref="clearChannels"/>).</summary>
+        public List<VoiceChannelRight> channels;
+        /// <summary>True sends <c>"channels": null</c>, which clears the stored rights. Not with <see cref="channels"/>.</summary>
+        [JsonIgnore] public bool clearChannels;
+    }
+
+    /// <summary>The answer of an update.</summary>
+    [Serializable]
+    public class VoiceParticipantUpdated
+    {
+        /// <summary>The player.</summary>
+        public string participantId;
+        /// <summary>The player's version, which grows with each change.</summary>
+        public int ver;
+        /// <summary>The player's team now.</summary>
+        public string team;
+        /// <summary>The observer flag now.</summary>
+        public bool observer;
+        /// <summary>The player's stored room rights now.</summary>
+        public List<VoiceChannelRight> channels;
+    }
+
+    /// <summary>One change of a batch.</summary>
+    [Serializable]
+    public class VoiceBatchOp
+    {
+        /// <summary>The player: 16 lowercase hex characters.</summary>
+        public string participantId;
+        /// <summary>The change: "mute", "unmute", "kick", "revoke" or "update".</summary>
+        public string op;
+        /// <summary>For mute and unmute: the rooms; null or empty means every room.</summary>
+        public List<string> scopes;
+        /// <summary>For kick: a reason, at most 200 characters.</summary>
+        public string reason;
+        /// <summary>For update: the new team.</summary>
+        public string team;
+        /// <summary>For update: true sends <c>"team": null</c>.</summary>
+        [JsonIgnore] public bool clearTeam;
+        /// <summary>For update: the new observer flag.</summary>
+        public bool? observer;
+        /// <summary>For update: the new room rights.</summary>
+        public List<VoiceChannelRight> channels;
+        /// <summary>For update: true sends <c>"channels": null</c>.</summary>
+        [JsonIgnore] public bool clearChannels;
+    }
+
+    /// <summary>Why one op of a batch was refused.</summary>
+    [Serializable]
+    public class VoiceBatchError
+    {
+        /// <summary>The stable code, such as participant_not_found.</summary>
+        public string code;
+        /// <summary>A sentence.</summary>
+        public string message;
+    }
+
+    /// <summary>The outcome of one op of a batch.</summary>
+    [Serializable]
+    public class VoiceBatchResult
+    {
+        /// <summary>The player of the op.</summary>
+        public string participantId;
+        /// <summary>False when this op was refused (<see cref="error"/>); the others still ran.</summary>
+        public bool ok;
+        /// <summary>The op's answer (the same shape as the single call's), when ok.</summary>
+        public JObject result;
+        /// <summary>The refusal, when not ok.</summary>
+        public VoiceBatchError error;
+    }
+
+    /// <summary>The answer of a batch: one result per op, in order.</summary>
+    [Serializable]
+    public class VoiceBatchAnswer
+    {
+        /// <summary>One entry per op, in order.</summary>
+        public List<VoiceBatchResult> results;
+    }
+}
