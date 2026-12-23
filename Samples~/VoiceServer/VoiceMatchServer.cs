@@ -51,9 +51,10 @@ public class VoiceMatchServer : MonoBehaviour
     /// <summary>
     /// Grants voice to one player; returns what to send to THAT player's client only (it holds their voice key), or null.
     /// <paramref name="deviceKey"/> is the player's device public key: their own client makes it with
-    /// <c>SvVoice.NewDeviceKey()</c> (the voice client for Unity; <c>SvVoice.getDeviceKey()</c> in the one for the web) and
-    /// sends it to your backend with the match request. Make a new key for every new grant. With default voice settings a
-    /// player without one comes back refused with <c>device_key_required</c>.
+    /// <c>SvVoice.NewDeviceKey()</c> (voice package <c>com.splattervault.sdk.voice</c>, github.com/splattervault/unity-sdk-voice) and
+    /// sends it to your backend with the match request: a new key for every new grant (in a browser, the voice client for the
+    /// web, not published yet, returns the same stored key each time). After an unknown outcome, grant again with the SAME key.
+    /// With default voice settings a player without one comes back refused with <c>device_key_required</c>.
     /// </summary>
     public async Task<string> GrantPlayerAsync(string externalId, string displayName, string team, string deviceKey)
     {

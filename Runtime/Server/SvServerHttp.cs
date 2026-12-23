@@ -181,7 +181,23 @@ namespace SplatterVault
                 {
                     // A 2xx that is not JSON (a captive portal, a proxy, a cut answer) settles nothing: on any write the
                     // change may or may not have been applied, so the outcome is unknown (also on a first send).
-                    if (answer.IsSuccess) return ReadSuccess(answer, meta, attempt, write);
+                    if (answer.IsSuccess)
+                    {
+                        var json = ReadSuccess(answer, meta, attempt, write);
+                        var why = call.Validate?.Invoke(json);
+                        if (why != null)
+                        {
+                            var invalid = new SvApiException(answer.Status, SvApiException.InvalidResponseCode,
+                                "The answer (HTTP " + answer.Status.ToString(CultureInfo.InvariantCulture) + ") " + why + (write ? "; the change may have been applied." : "."))
+                            {
+                                RequestId = answer.GetHeader("x-request-id"),
+                                IsOutcomeUnknown = write
+                            };
+                            Stamp(invalid, meta, attempt);
+                            throw invalid;
+                        }
+                        return json;
+                    }
                     if (answer.Status >= 300 && answer.Status < 400 && answer.Status != 304)
                     {
                         // Never followed: a redirect would carry X-API-Key to wherever it points, and a 301/302 turns a POST

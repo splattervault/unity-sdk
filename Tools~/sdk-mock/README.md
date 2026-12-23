@@ -437,13 +437,12 @@ Faults: `POST /__mock/fault` with
   keys are random strings (`svv1.` plus 43 characters) that nothing accepts. One game and one organization (`77`) in
   memory, with the game's voice settings fixed: session and team rooms on and proximity off, `maxSpectators` 8, teens and
   adults (`CH` is `age_policy`), a player's device key is required, as with the API's default voice settings (`device_key_required`; `--voice-device-key-optional` / the `voiceDeviceKeyOptional` option makes it optional); a key sent is
-  checked only for its form, 32 bytes of base64url, not as an Ed25519 point), no player cap, no trust levels (always
+  checked only for its form, 32 bytes of base64url, not as an Ed25519 point, no player cap, no trust levels (always
   `studio`), no per-key grant rate limit (429 `rate_limited` only by fault), no `voice_disabled` / `voice_not_allowed_for_session`
   / `grant_conflict` refusals, no `api_key_game_not_allowed`. A grant's `gameRef` is validated and not kept, and keys expire
   only by their 12 hours (the mock's clock). An update answers `channels` as the API does: the effective rights
-  the next key carries. `participantId` is the first 16 hex characters of
-  `sha256("77:<sessionId>:<externalId>")`; the API derives it with a keyed hash (HMAC with a secret pepper per organization), so
-  ids differ from the real ones and cannot be computed from the real API's. Bodies the API's parameter validation would refuse
+  the player's next token carries. `participantId` is the first 16 hex characters of
+  `sha256("77:<sessionId>:<externalId>")`; the real API's ids are not derived this way, so they differ. Bodies the API's parameter validation would refuse
   (a non-object body) answer `errors: []`.
 - `GET /regions/areas` checks no API key (any `X-API-Key` counts as the test studio's; the API refuses an invalid
   one) and models one game's Vultr city; the API lists each game's own.

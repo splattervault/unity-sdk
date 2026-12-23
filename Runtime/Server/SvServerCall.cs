@@ -22,6 +22,13 @@ namespace SplatterVault
         /// </summary>
         public string IdempotencyKey { get; set; }
 
+        /// <summary>
+        /// Checks a 2xx answer's JSON (null when the body was empty): returns null when it is the call's answer, else why not
+        /// (for example "is empty"). A refusal is <c>invalid_response</c> with the request's id, attempts, method, path and real
+        /// status, and <see cref="SvApiException.IsOutcomeUnknown"/> on a write. Null: no check.
+        /// </summary>
+        public Func<JToken, string> Validate { get; set; }
+
         /// <summary>For a <see cref="SvServerOperation.KeyOptional"/> public operation: send the API key with this call.</summary>
         public bool WithKey { get; set; }
 

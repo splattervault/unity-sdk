@@ -1678,7 +1678,7 @@ export function createMock(options = {}) {
   });
 
   // ---- Voice (studio backend): /organizations/{orgId}/voice/sessions/{sessionId}/... --------------------------------
-  // The API's VoiceGrantService and VoiceLiveControlService, with no voice server behind them: the voice keys are
+  // The API's voice grant and live-control routes, with no voice server behind them: the voice keys are
   // random strings, no token is ever issued, and nothing is sent to a relay. One game, one organization (TEST.orgId),
   // the game's voice settings fixed (README): session and team rooms on, proximity off, maxSpectators 8, teens and
   // adults, device keys optional.
@@ -1703,7 +1703,7 @@ export function createMock(options = {}) {
       throw e;
     }
   };
-  /** The API's voiceError on the wire: exactly { name, message, status, errors: [{ code }] } (no top-level code); no code: errors []. */
+  /** A voice refusal on the wire, as the API sends it: exactly { name, message, status, errors: [{ code }] } (no top-level code); no code: errors []. */
   const voiceErr = (e) => ({ status: e.status, headers: {},
     body: { name: PLATFORM_NAMES[e.status] ?? "ERROR", message: e.message, status: e.status, errors: e.code ? [{ code: e.code }] : [] } });
 
@@ -1719,13 +1719,13 @@ export function createMock(options = {}) {
   };
   const voiceDisplayName = (v) => {
     if (typeof v !== "string") return null;
-    // The API's sanitizeDisplayName: tags and control/format characters stripped, at most 32 characters and 96 bytes.
+    // As the API: tags and control/format characters stripped, at most 32 characters and 96 bytes.
     const chars = [...v.replace(/<[^<>]*>/g, "").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim()].slice(0, 32);
     while (chars.length > 0 && Buffer.byteLength(chars.join(""), "utf8") > 96) chars.pop();
     const s = chars.join("").trim();
     return s.length > 0 ? s : null;
   };
-  /** The API's parseChannelRights: null (none), "invalid", or 1-2 rights, session first. */
+  /** As the API reads channel rights: null (none), "invalid", or 1-2 rights, session first. */
   function voiceRights(input) {
     if (input === undefined || input === null) return null;
     if (!Array.isArray(input) || input.length < 1 || input.length > 2) return "invalid";
@@ -1740,7 +1740,7 @@ export function createMock(options = {}) {
     return ["session", "team"].flatMap((sc) => (by.has(sc) ? [by.get(sc)] : []));
   }
   /**
-   * The channels a grant's next token would carry (the API's planChannels, session and team only): a spectator
+   * The channels a grant's next token would carry (as the API plans them, session and team only): a spectator
    * listens to the session room and talks in its team room; an observer never talks; stored rights narrow, and a
    * room they do not list is closed.
    */
@@ -1776,7 +1776,7 @@ export function createMock(options = {}) {
 
   /**
    * What every voice route does first, as the API: the key (401), the path ids (digits only: else the cast-error 400), then
-   * requireOrg: a key of another organization is a 403 with no code (throwCrossOrg), before any other check.
+   * a key of another organization is a 403 with no code, before any other check.
    */
   function voiceIds(ctx) {
     if (noKey(ctx)) return { refusal: platformErr(401) };
@@ -1928,7 +1928,7 @@ export function createMock(options = {}) {
       if (voicePlan(row, requestedScopes).length === 0) return refuse("no_voice_channels");
       valid.push({ index, row });
     });
-    // Capacity (the API's capacityPlan): spectators are counted apart (maxSpectators), at most 8 teams.
+    // Capacity, as the API: spectators are counted apart (maxSpectators), at most 8 teams.
     const v = voiceOf(s.id);
     const live = [...v.values()].filter(voiceLive);
     const players = new Set(live.filter((g) => !g.spectator).map((g) => g.externalId));
@@ -2009,7 +2009,7 @@ export function createMock(options = {}) {
     const ids = voiceIds(ctx);
     if (ids.refusal) return ids.refusal;
     voicePidCheck(ctx.params.participantId);
-    // Any grant not revoked, expired or not (the API's revokeSessionParticipant).
+    // Any grant not revoked, expired or not (as the API).
     const g = state.sessions.has(ids.sessionId) ? voiceById(ids.sessionId, ctx.params.participantId) : undefined;
     if (!g || g.revoked) voiceFail(404, "participant_not_found", "No live voice grant for that participant in this session");
     g.revoked = true;
@@ -2500,9 +2500,8 @@ export function createMock(options = {}) {
     if (f.times <= 0) state.faults.splice(i, 1);
     return f;
   }
-  // The Retry-After the API sends for a code when the fault names none: a rate limit 60 s (PlayerAuthErrorFilter,
-  // studioErrorShape), an organization key's start rate its own wait (60 s at most), its concurrency limit 30 s
-  // (orgApiKeyStartGuard CONCURRENCY_RETRY_AFTER_SECONDS), player data's data_busy 1 s. Other codes: none.
+  // The Retry-After the API sends for a code when the fault names none: a rate limit 60 s (the studio
+  // routes), an organization key's start rate its own wait (60 s at most), its concurrency limit 30 s, player data's data_busy 1 s. Other codes: none.
   const DEFAULT_RETRY_AFTER = { rate_limited: "60", api_key_rate_limit: "60", api_key_concurrency_limit: "30", data_busy: "1" };
   function faultOut(f, path) {
     if (f.tokenExpired) return { status: 401, body: { error: "token_expired", message: "Token expired" } };

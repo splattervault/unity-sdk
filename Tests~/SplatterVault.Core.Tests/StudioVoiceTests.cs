@@ -518,16 +518,25 @@ namespace SplatterVault.Core.Tests
                 Http.Json(200, new JObject()),
                 Http.Json(200, new JArray()),
                 Http.Json(200, JValue.CreateNull()),
+                Http.Json(200, new JObject { ["grants"] = new JArray(JValue.CreateNull()), ["results"] = new JArray(1), ["revoked"] = 1, ["participantId"] = Pid, ["mutedScopes"] = new JArray(), ["kicked"] = true, ["ver"] = 1, ["channels"] = new JArray() }),
                 Http.Json(200, new JObject { ["grants"] = "x", ["revoked"] = "x", ["participantId"] = 5, ["results"] = 1, ["kicked"] = "yes", ["ver"] = "x", ["channels"] = 1, ["mutedScopes"] = 2 })
             };
             foreach (var call in calls)
                 foreach (var body in bodies)
                 {
+                    // The body with a null entry is a right answer for every call that has no entries.
+                    if (body.Body.Contains("[null]") && call.Key != "grant" && call.Key != "batch") continue;
                     var rig = new Rig().Answers(body);
                     var e = await Fails<SvApiException>(call.Value(rig.Client.StudioVoice));
                     Assert.AreEqual(SvApiException.InvalidResponseCode, e.ErrorCode, call.Key + " " + body.Body);
                     Assert.IsTrue(e.IsOutcomeUnknown, call.Key + " " + body.Body);
                     Assert.AreEqual(1, rig.Sent.Count, call.Key);
+                    // The error is the request's own: real status, attempts, method and path, as for any other failure.
+                    Assert.AreEqual(body.Status, e.Status, call.Key);
+                    Assert.AreEqual(1, e.Attempts, call.Key);
+                    Assert.IsNotNull(e.OperationId, call.Key);
+                    Assert.IsNotNull(e.Method, call.Key);
+                    StringAssert.Contains(e.Path, "/organizations/7/voice/sessions/5", call.Key);
                 }
         }
 

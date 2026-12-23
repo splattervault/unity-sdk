@@ -37,7 +37,7 @@ namespace SplatterVault
         public string team;
         /// <summary>The player's age category.</summary>
         public string ageCategory;
-        /// <summary>The player's device public key, made by their own client (<c>SvVoice.NewDeviceKey()</c> in the voice client for Unity, <c>SvVoice.getDeviceKey()</c> in the one for the web) and sent to your backend; make a new one for every grant. Required with default voice settings (else <c>device_key_required</c>).</summary>
+        /// <summary>The player's device public key, made by their own client and sent to your backend (Unity: <c>SvVoice.NewDeviceKey()</c> of the voice package <c>com.splattervault.sdk.voice</c>, a new key for every grant; browser: <c>SvVoice.getDeviceKey()</c> of the voice client for the web, not published yet, the same stored key every time). After an unknown outcome grant again with the same key. Required with default voice settings (else <c>device_key_required</c>).</summary>
         public string devicePublicKey;
         /// <summary>"web" marks a browser player. Browser voice is not available yet: leave it out for now.</summary>
         public string platform;
