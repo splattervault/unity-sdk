@@ -172,7 +172,7 @@ namespace SplatterVault.Core
 
         /// <summary>
         /// The change may or may not have been applied: a write got no answer (network error, timeout) or a 500, 502
-        /// or 504, or a repeat of it got a conflict an earlier send may have caused. Do not just send it again. A data
+        /// or 504, a 2xx that is not JSON (or, for a voice call, empty or of the wrong shape), a cancel while it was out, or a repeat of it got a conflict an earlier send may have caused. Do not just send it again, unless the call is safe to repeat (a voice grant, kick or revoke: see the voice docs). A data
         /// write: read the data again (when the key's version moved and the value is the one you wrote, it applied).
         /// A store change: it stays pending; finish it with <c>ResumePendingAsync</c>, or send it again with
         /// <see cref="IdempotencyKey"/>. Always false for reads and for refusals that changed nothing.

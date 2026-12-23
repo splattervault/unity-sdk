@@ -195,7 +195,7 @@
           },
           "spectator": {
             "type": "boolean",
-            "description": "true: the player joins the reserved spectators team (listen-only places are counted apart, up to the game's maxSpectators).",
+            "description": "true: the player joins the reserved spectators team (places that hear the match but talk only in the spectators' room are counted apart, up to the game's maxSpectators).",
             "nullable": true
           },
           "channels": {
@@ -540,7 +540,7 @@
             "items": {
               "$ref": "#/components/schemas/VoiceChannelRight"
             },
-            "description": "The rights the player's next voice key carries now, after the game's voice settings (session and team only; proximity has none). Not the rights you stored: empty when the player has no session or team channel."
+            "description": "The rights the player's next voice token carries now, after the game's voice settings (session and team only; proximity has none). Not the rights you stored: empty when the player has no session or team channel."
           }
         }
       },
@@ -26337,7 +26337,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a call costs 1, a batch one per op) is spent; wait Retry-After seconds.",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -26535,7 +26535,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a call costs 1, a batch one per op) is spent; wait Retry-After seconds.",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -26733,7 +26733,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a call costs 1, a batch one per op) is spent; wait Retry-After seconds.",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -26941,7 +26941,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a call costs 1, a batch one per op) is spent; wait Retry-After seconds.",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -27149,7 +27149,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a call costs 1, a batch one per op) is spent; wait Retry-After seconds.",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -27357,7 +27357,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a call costs 1, a batch one per op) is spent; wait Retry-After seconds.",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",

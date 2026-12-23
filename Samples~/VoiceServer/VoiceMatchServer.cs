@@ -48,20 +48,26 @@ public class VoiceMatchServer : MonoBehaviour
         client = await SplatterVaultClient.CreateAsync(apiKey);
     }
 
-    /// <summary>Grants voice to one player; returns what to send to THAT player's client only (it holds their voice key), or null.</summary>
-    public async Task<string> GrantPlayerAsync(string externalId, string displayName, string team)
+    /// <summary>
+    /// Grants voice to one player; returns what to send to THAT player's client only (it holds their voice key), or null.
+    /// <paramref name="deviceKey"/> is the player's device public key: their own client makes it with
+    /// <c>SvVoice.NewDeviceKey()</c> (the voice client for Unity; <c>SvVoice.getDeviceKey()</c> in the one for the web) and
+    /// sends it to your backend with the match request. Make a new key for every new grant. With default voice settings a
+    /// player without one comes back refused with <c>device_key_required</c>.
+    /// </summary>
+    public async Task<string> GrantPlayerAsync(string externalId, string displayName, string team, string deviceKey)
     {
         var answer = await Voice.GrantAsync(sessionId, new VoiceGrantRequest
         {
             players = new List<VoiceGrantPlayer>
             {
-                new VoiceGrantPlayer { externalId = externalId, displayName = displayName, gameRef = externalId, team = team }
+                new VoiceGrantPlayer { externalId = externalId, displayName = displayName, gameRef = externalId, team = team, devicePublicKey = deviceKey }
             }
         });
         var result = answer.grants[0];
         if (!result.ok)
         {
-            // A refused player (such as spectators_full) does not throw: the others of the same grant still got theirs.
+            // A refused player (device_key_required, invalid_device_key, spectators_full ...) does not throw: the others of the same grant still got theirs.
             Debug.LogWarning("Voice refused " + externalId + ": " + result.error);
             return null;
         }
@@ -91,14 +97,17 @@ public class VoiceMatchServer : MonoBehaviour
         return Voice.KickAsync(sessionId, participantId, "removed by the host");
     }
 
-    /// <summary>Server-mutes several players at once; a refused op is an entry with ok false, not an exception.</summary>
+    /// <summary>Server-mutes several players at once (64 ops a call at most); a refused op is an entry with ok false, not an exception.</summary>
     public async Task MuteManyAsync(IList<string> participantIds)
     {
-        var ops = new List<VoiceBatchOp>();
-        foreach (var id in participantIds) ops.Add(new VoiceBatchOp { participantId = id, op = "mute" });
-        var answer = await Voice.BatchAsync(sessionId, ops);
-        foreach (var r in answer.results)
-            if (!r.ok) Debug.LogWarning("Mute of " + r.participantId + " refused: " + (r.error != null ? r.error.code : "unknown"));
+        for (var start = 0; start < participantIds.Count; start += 64)
+        {
+            var ops = new List<VoiceBatchOp>();
+            for (var i = start; i < participantIds.Count && i < start + 64; i++) ops.Add(new VoiceBatchOp { participantId = participantIds[i], op = "mute" });
+            var answer = await Voice.BatchAsync(sessionId, ops);
+            foreach (var r in answer.results)
+                if (!r.ok) Debug.LogWarning("Mute of " + r.participantId + " refused: " + (r.error != null ? r.error.code : "unknown"));
+        }
     }
 }
 #endif

@@ -109,6 +109,7 @@ async function main() {
     await shortActivationFlow();
     await sessionsFlow();
     await voiceFlow();
+    await voiceDefaultsFlow();
   } finally {
     mock.server.close();
   }
@@ -801,7 +802,7 @@ async function sessionsFlow() {
 
 async function voiceFlow() {
   console.log("17. voice (separate mock): grant, spectators, mute, update, batch, kick, revoke, refusals");
-  const m = await startMock({ port: 0, host: "127.0.0.1", quiet: true });
+  const m = await startMock({ port: 0, host: "127.0.0.1", quiet: true, voiceDeviceKeyOptional: true });
   const saved = base;
   base = `http://127.0.0.1:${m.port}`;
   const K = { "X-API-Key": "sv_org_mock_key" };
@@ -937,6 +938,34 @@ async function ttlFlow() {
     await sleep(2100);
     const e = (await call("GET", "/player-auth/me", { token: g.token, expect: 401 })).json;
     ok(e.error === "token_expired", "short TTL: token_expired after 2 s");
+  } finally {
+    m.server.close();
+    base = saved;
+  }
+}
+
+async function voiceDefaultsFlow() {
+  console.log("17b. voice with default settings (separate mock): a device key is required");
+  const m = await startMock({ port: 0, host: "127.0.0.1", quiet: true });
+  const saved = base;
+  base = `http://127.0.0.1:${m.port}`;
+  const K = { "X-API-Key": "sv_org_mock_key" };
+  const org = m.test.orgId;
+  try {
+    const made = (await call("POST", "/credits/sessions", { headers: K, expect: 201, label: "voice defaults: create a session",
+      body: { gameTypeConfigKey: m.test.gameKey, region: "us-east" } })).json;
+    await call("GET", `/game-sessions/${made.id}?slim=true`, { headers: K, expect: 200, label: "voice defaults: poll the session" });
+    const V = `/organizations/${org}/voice/sessions/${made.id}`;
+    const key = crypto.randomBytes(32).toString("base64url");
+    const g = (await call("POST", `${V}/grants`, { headers: K, expect: 200, label: "voice defaults: grant", body: { players: [
+      { externalId: "a", displayName: "A" }, { externalId: "b", displayName: "B", devicePublicKey: key },
+      { externalId: "c", displayName: "C", spectator: true }, { externalId: "d", displayName: "D", spectator: true, devicePublicKey: key },
+      { externalId: "e", displayName: "E", devicePublicKey: "short" }] } })).json;
+    ok(g.grants.map((r) => (r.ok ? "ok" : r.error)).join() === "device_key_required,ok,device_key_required,ok,invalid_device_key",
+      "default voice settings: a player without a device key is device_key_required (a spectator too), a bad one invalid_device_key");
+    await control("POST", "/fault", { match: "/voice/", method: "POST", status: 429, code: "rate_limited", times: 1 });
+    const r429 = await call("POST", `${V}/participants/${g.grants[1].participantId}/mute`, { headers: K, body: {}, expect: 429, label: "voice defaults: 429 fault" });
+    ok(r429.headers.get("retry-after") === "60", "a voice 429 carries Retry-After");
   } finally {
     m.server.close();
     base = saved;

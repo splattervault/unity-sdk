@@ -375,7 +375,7 @@ namespace SplatterVault
         /// The error for a non-2xx answer: <see cref="SvApiException.FromResponse"/>, plus what Node's readErrorBody and
         /// errorFromAnswer read besides: the per-address rate limiter's <c>{ success: false, error: "&lt;sentence&gt;" }</c>
         /// (no code; the sentence is the message), the session routes' platform ban <c>{ banned: true, type, scopes, reason }</c>
-        /// (code <c>banned</c>), the voice routes' refusal code in <c>errors[0].code</c>, and a 429's <c>X-RateLimit-Reset</c> when it names no <c>Retry-After</c>.
+        /// (code <c>banned</c>), the refusal code in <c>errors[0].code</c> (every route: the voice routes' codes, an organization key's limits on the session routes), and a 429's <c>X-RateLimit-Reset</c> when it names no <c>Retry-After</c>.
         /// </summary>
         private SvApiException ErrorFromAnswer(SvHttpResponse answer)
         {

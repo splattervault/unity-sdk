@@ -7,17 +7,18 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
+using SplatterVault.Core;
 
 namespace SplatterVault
 {
     /// <summary>The JSON bodies of the voice calls that need more than the model's own serialization.</summary>
     internal static class StudioVoiceBodies
     {
-        /// <summary>A mute or unmute body: <c>{ "scopes": [...] }</c>, or <c>{}</c> for null or empty scopes (an empty list is refused by the API).</summary>
+        /// <summary>A mute or unmute body: <c>{ "scopes": [...] }</c>, or <c>{}</c> for null scopes (every room). An empty list is sent as given and the API refuses it (<c>invalid_scopes</c>): it never means every room.</summary>
         public static JObject Mute(IList<string> scopes)
         {
             var body = new JObject();
-            if (scopes != null && scopes.Count > 0) body["scopes"] = new JArray(scopes.Cast<object>().ToArray());
+            if (scopes != null) body["scopes"] = new JArray(scopes.Cast<object>().ToArray());
             return body;
         }
 
@@ -46,7 +47,7 @@ namespace SplatterVault
                 var item = new JObject();
                 if (op.participantId != null) item["participantId"] = op.participantId;
                 if (op.op != null) item["op"] = op.op;
-                if (op.scopes != null && op.scopes.Count > 0) item["scopes"] = new JArray(op.scopes.Cast<object>().ToArray());
+                if (op.scopes != null) item["scopes"] = new JArray(op.scopes.Cast<object>().ToArray());
                 if (op.reason != null) item["reason"] = op.reason;
                 list.Add(Fill(item, op.team, op.clearTeam, op.observer, op.channels, op.clearChannels));
             }
@@ -79,8 +80,14 @@ namespace SplatterVault
     /// <para>When a never-sent-again call fails without a clear answer (no answer, a 500, 502 or 504, a 2xx that is not
     /// JSON, or a <c>CancellationToken</c> cancelled while it was out: then the <see cref="OperationCanceledException"/>'s
     /// <c>InnerException</c> is the <see cref="SvApiException"/>), <see cref="SvApiException.IsOutcomeUnknown"/> is true: it
-    /// may have been applied, so read the session's voice roster before deciding. A 429 (<c>rate_limited</c>) means nothing
-    /// was applied: wait <see cref="SvApiException.RetryAfter"/> and send it again yourself.</para>
+    /// may have been applied, so send it again yourself: a new grant replaces the old one for the same player (but lifts a
+    /// kick); for kick and revoke a 404 <c>participant_not_found</c> on the repeat means it is done. A 2xx that is empty or
+    /// of the wrong shape is <c>invalid_response</c> with the same flag. A 429 (<c>rate_limited</c>) means nothing was
+    /// applied: wait <see cref="SvApiException.RetryAfter"/> and send it again yourself; when that is null (no
+    /// <c>Retry-After</c> header) wait 60 seconds, because the budget (240 players a minute a key) is per minute.</para>
+    /// <para>With default voice settings a grant needs each player's <c>devicePublicKey</c>, made by the player's own client
+    /// (<c>SvVoice.NewDeviceKey()</c> of the voice client for Unity, <c>SvVoice.getDeviceKey()</c> of the one for the web);
+    /// without it that player comes back with ok false and <c>device_key_required</c> while the call succeeds.</para>
     /// <para>Every call takes <c>orgId</c>, falling back to <see cref="SplatterVaultClient.OrganizationId"/>. A
     /// <c>participantId</c> argument is the 16 lowercase hex characters a grant answered with; anything else is refused before
     /// sending (the <c>participantId</c> inside a batch op is not checked here: a malformed one is that op's <c>invalid_participant_id</c>).</para>
@@ -121,7 +128,7 @@ namespace SplatterVault
                 if (request == null) throw new ArgumentNullException(nameof(request));
                 var call = Call(orgId, sessionId);
                 call.Body = SplatterVaultClient.StudioBody(request);
-                return Done(await _client.SendAsync("voice.grant", call, cancellationToken), onSuccess);
+                return Done("voice.grant", await _client.SendAsync("voice.grant", call, cancellationToken), onSuccess, ("grants", JTokenType.Array));
             }
             catch (Exception ex)
             {
@@ -150,7 +157,7 @@ namespace SplatterVault
             try
             {
                 var call = Call(orgId, sessionId, participantId);
-                return Done(await _client.SendAsync("voice.revoke", call, cancellationToken), onSuccess);
+                return Done("voice.revoke", await _client.SendAsync("voice.revoke", call, cancellationToken), onSuccess, ("revoked", JTokenType.Integer));
             }
             catch (Exception ex)
             {
@@ -160,13 +167,13 @@ namespace SplatterVault
         }
 
         /// <summary>
-        /// Server-mutes a player in the given rooms, or in every room when <paramref name="scopes"/> is null or empty
-        /// (POST .../participants/{participantId}/mute; empty sends <c>{}</c>). Repeating it changes nothing, so the SDK
+        /// Server-mutes a player in the given rooms, or in every room when <paramref name="scopes"/> is null
+        /// (POST .../participants/{participantId}/mute; null sends <c>{}</c>; an empty list is sent as given and refused by the API). Repeating it changes nothing, so the SDK
         /// sends it again after a failure that may pass.
         /// </summary>
         /// <param name="sessionId">The live session.</param>
         /// <param name="participantId">The player: 16 lowercase hex characters.</param>
-        /// <param name="scopes">The rooms ("session", "team"); null or empty for every room.</param>
+        /// <param name="scopes">The rooms ("session", "team"); null for every room (an empty list is refused).</param>
         /// <param name="orgId">The organization; null uses <see cref="SplatterVaultClient.OrganizationId"/>.</param>
         /// <param name="onSuccess">Optional callback with the answer.</param>
         /// <param name="onError">Optional callback with the error message (the exception is still thrown).</param>
@@ -184,7 +191,7 @@ namespace SplatterVault
             {
                 var call = Call(orgId, sessionId, participantId);
                 call.Body = StudioVoiceBodies.Mute(scopes);
-                return Done(await _client.SendAsync("voice.mute", call, cancellationToken), onSuccess);
+                return Done("voice.mute", await _client.SendAsync("voice.mute", call, cancellationToken), onSuccess, ("participantId", JTokenType.String), ("mutedScopes", JTokenType.Array));
             }
             catch (Exception ex)
             {
@@ -194,12 +201,12 @@ namespace SplatterVault
         }
 
         /// <summary>
-        /// Lifts a server mute in the given rooms, or in every room when <paramref name="scopes"/> is null or empty
-        /// (POST .../participants/{participantId}/unmute). Sent again after a failure that may pass, like a mute.
+        /// Lifts a server mute in the given rooms, or in every room when <paramref name="scopes"/> is null
+        /// (POST .../participants/{participantId}/unmute; an empty list is refused by the API). Sent again after a failure that may pass, like a mute.
         /// </summary>
         /// <param name="sessionId">The live session.</param>
         /// <param name="participantId">The player: 16 lowercase hex characters.</param>
-        /// <param name="scopes">The rooms ("session", "team"); null or empty for every room.</param>
+        /// <param name="scopes">The rooms ("session", "team"); null for every room (an empty list is refused).</param>
         /// <param name="orgId">The organization; null uses <see cref="SplatterVaultClient.OrganizationId"/>.</param>
         /// <param name="onSuccess">Optional callback with the answer.</param>
         /// <param name="onError">Optional callback with the error message (the exception is still thrown).</param>
@@ -217,7 +224,7 @@ namespace SplatterVault
             {
                 var call = Call(orgId, sessionId, participantId);
                 call.Body = StudioVoiceBodies.Mute(scopes);
-                return Done(await _client.SendAsync("voice.unmute", call, cancellationToken), onSuccess);
+                return Done("voice.unmute", await _client.SendAsync("voice.unmute", call, cancellationToken), onSuccess, ("participantId", JTokenType.String), ("mutedScopes", JTokenType.Array));
             }
             catch (Exception ex)
             {
@@ -250,7 +257,7 @@ namespace SplatterVault
             {
                 var call = Call(orgId, sessionId, participantId);
                 call.Body = StudioVoiceBodies.Kick(reason);
-                return Done(await _client.SendAsync("voice.kick", call, cancellationToken), onSuccess);
+                return Done("voice.kick", await _client.SendAsync("voice.kick", call, cancellationToken), onSuccess, ("participantId", JTokenType.String), ("kicked", JTokenType.Boolean));
             }
             catch (Exception ex)
             {
@@ -285,7 +292,7 @@ namespace SplatterVault
             {
                 var call = Call(orgId, sessionId, participantId);
                 call.Body = StudioVoiceBodies.Update(changes);
-                return Done(await _client.SendAsync("voice.updateParticipant", call, cancellationToken), onSuccess);
+                return Done("voice.updateParticipant", await _client.SendAsync("voice.updateParticipant", call, cancellationToken), onSuccess, ("participantId", JTokenType.String), ("ver", JTokenType.Integer), ("channels", JTokenType.Array));
             }
             catch (Exception ex)
             {
@@ -319,7 +326,7 @@ namespace SplatterVault
                 if (ops == null || ops.Count < 1 || ops.Count > MaxBatchOps)
                     throw new ArgumentException("ops must hold 1 to " + MaxBatchOps.ToString(CultureInfo.InvariantCulture) + " changes.", nameof(ops));
                 call.Body = StudioVoiceBodies.Batch(ops);
-                return Done(await _client.SendAsync("voice.batch", call, cancellationToken), onSuccess);
+                return Done("voice.batch", await _client.SendAsync("voice.batch", call, cancellationToken), onSuccess, ("results", JTokenType.Array));
             }
             catch (Exception ex)
             {
@@ -328,9 +335,47 @@ namespace SplatterVault
             }
         }
 
-        private static T Done<T>(JToken answer, Action<T> onSuccess)
+        /// <summary>
+        /// Reads a 2xx answer into <typeparamref name="T"/>. An empty answer, or one that is not an object with these
+        /// members, is <c>invalid_response</c> with <see cref="SvApiException.IsOutcomeUnknown"/> true (every voice call is a
+        /// write: the change may have been applied, the answer is lost); never null and never a raw JSON exception.
+        /// </summary>
+        private static T Done<T>(string operationId, JToken answer, Action<T> onSuccess, params (string name, JTokenType type)[] members)
         {
-            T result = SplatterVaultClient.StudioRead<T>(answer);
+            string why = null;
+            Exception inner = null;
+            T result = default(T);
+            if (answer == null) why = "is empty";
+            else if (!(answer is JObject obj)) why = "is not a JSON object";
+            else
+            {
+                foreach (var (name, type) in members)
+                {
+                    var member = obj[name];
+                    if (member == null || member.Type != type) { why = "has no valid '" + name + "'"; break; }
+                }
+                if (why == null)
+                {
+                    try
+                    {
+                        result = SplatterVaultClient.StudioRead<T>(answer);
+                    }
+                    catch (Exception e) when (!(e is OperationCanceledException))
+                    {
+                        why = "does not fit what this call answers";
+                        inner = e;
+                    }
+                }
+            }
+            if (why != null)
+            {
+                throw new SvApiException(200, SvApiException.InvalidResponseCode,
+                    "The answer (HTTP 200) " + why + "; the change may have been applied.", inner: inner)
+                {
+                    OperationId = operationId,
+                    IsOutcomeUnknown = true
+                };
+            }
             onSuccess?.Invoke(result);
             return result;
         }

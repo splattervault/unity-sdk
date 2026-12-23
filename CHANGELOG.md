@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+A minor release (4.3.0 when it ships). **Release it only after the new API is live**: before that, the grant route ignores `spectator` (a "spectator" would get an ordinary grant and could talk to everyone) and the mute, unmute, kick, update and batch routes answer 404.
+
 ### Added
 - `client.StudioVoice` (voice chat from your backend, the Node SDK's `sv.voice`): `GrantAsync` hands voice keys to a live session's players (one result per player; a refused player such as `spectators_full` comes back with `ok` false and does not fail the others), then `RevokeAsync`, `MuteAsync`, `UnmuteAsync`, `KickAsync`, `UpdateAsync` (team, observer, channel rights; `clearTeam` and `clearChannels` send JSON null) and `BatchAsync` (1 to 64 ops; a refused op is an entry in `results`, not an exception) change them while the match runs. Each takes `orgId` or falls back to `OrganizationId`. A `participantId` must be 16 lowercase hex characters, `sessionId` 1 or more and a batch 1 to 64 ops, or the call throws `ArgumentException` before sending. Mute, unmute and update are sent again after a failure that may pass; grant, revoke, kick and batch never are (`IsOutcomeUnknown`, also for a 2xx that is not JSON and for a cancel while the call was out). Server builds, the editor and `SPLATTERVAULT_STUDIO` only. New `Voice Server` sample.
-- The refusal code of the voice routes is read from `errors[0].code` of the platform error body (`SvApiException.ErrorCode`, such as `participant_not_found` or `too_many_ops`), only when the body has no `error` of its own.
+- The refusal code of the voice routes is read from `errors[0].code` of the platform error body (`SvApiException.ErrorCode`, such as `participant_not_found` or `too_many_ops`), only when the body has no `error` of its own. This is not voice-only: it applies to every route, so the session routes' organization-key limits (`api_key_game_not_allowed`, `api_key_rate_limit`) now give their `ErrorCode` where it used to be null.
+- A voice grant needs each player's `devicePublicKey` (made by the player's own client) with default voice settings; `spectator = true` is a place that hears the match and talks only in the spectators' room; browser voice (`platform = "web"`) is not available yet. An empty or wrong-shaped 2xx answer of a voice call is `invalid_response` with `IsOutcomeUnknown`; an empty `scopes` list is sent as given (the API refuses it) and no longer means every room.
 - `Tools~/sdk-mock` 0.5.0 (voice grant and live-change routes) with the matching `studio-api.json`.
 
 ## [4.2.1] - 2026-12-20

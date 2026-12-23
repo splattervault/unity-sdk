@@ -6,7 +6,7 @@
 // Dependency-free (Node 18+, ESM).
 //
 //   node server.mjs --port 8787 --host 127.0.0.1 [--token-ttl 300] [--token-leeway 30] [--refresh-ttl 2592000]
-//                   [--activation-interval 5] [--activation-ttl 600] [--rate-limits] [--quiet] [--exit-on-stdin-close]
+//                   [--activation-interval 5] [--activation-ttl 600] [--rate-limits] [--voice-device-key-optional] [--quiet] [--exit-on-stdin-close]
 //
 // Behaviour mirrors the real API where the API reference leaves it open; see README.md for the list of operations,
 // the fixed (fake) test credentials, the controls and the known differences.
@@ -318,6 +318,8 @@ export function createMock(options = {}) {
     activationInterval: options.activationInterval ?? 5,
     activationTtl: options.activationTtl ?? 600,
     rateLimits: options.rateLimits ?? false,
+    // Voice grants: a player's device key is required, as the API's default voice settings ask (device_key_required).
+    voiceDeviceKeyOptional: options.voiceDeviceKeyOptional ?? false,
     quiet: options.quiet ?? true
   };
 
@@ -1916,7 +1918,9 @@ export function createMock(options = {}) {
       const ageCategory = p.ageCategory ?? "TN";
       if (ageCategory === "CH") return refuse("age_policy"); // the game's childVoice setting is off
       if (p.observer !== undefined && typeof p.observer !== "boolean") return refuse("invalid_observer");
-      if (p.devicePublicKey !== undefined && p.devicePublicKey !== null && !voiceDeviceKeyOk(p.devicePublicKey)) return refuse("invalid_device_key");
+      if (p.devicePublicKey !== undefined && p.devicePublicKey !== null) {
+        if (!voiceDeviceKeyOk(p.devicePublicKey)) return refuse("invalid_device_key");
+      } else if (!opt.voiceDeviceKeyOptional) return refuse("device_key_required"); // the API's default: an unbound key would belong to whoever signs first
       if (p.platform !== undefined && p.platform !== null && !(typeof p.platform === "string" && VOICE_TEAM_RE.test(p.platform.trim().toLowerCase()))) return refuse("invalid_platform");
       const channels = voiceRights(p.channels);
       if (channels === "invalid") return refuse("invalid_channels");
@@ -2510,6 +2514,8 @@ export function createMock(options = {}) {
     // retryAfter: a value is sent as given; null sends none; left out, the code's default (above), if it has one.
     if (f.retryAfter !== undefined && f.retryAfter !== null) headers["Retry-After"] = f.retryAfter;
     else if (f.retryAfter === undefined && code && DEFAULT_RETRY_AFTER[code]) headers["Retry-After"] = DEFAULT_RETRY_AFTER[code];
+    // Every voice 429 carries Retry-After (the grant budget is per minute), whatever code a fault names.
+    else if (f.retryAfter === undefined && f.status === 429 && /\/voice\//.test(path)) headers["Retry-After"] = "60";
     if (f.raw !== null) return { status: f.status, raw: f.raw, contentType: f.contentType, headers };
     // The platform routes (sessions, regions) answer PlatformError: { name, message, status, errors } (+ code, listed in
     // errors, when the fault gives one).
@@ -2650,7 +2656,8 @@ if (isMainModule()) {
     port: num(a.port, 8787), host: a.host ?? "127.0.0.1",
     tokenTtl: num(a["token-ttl"], 300), tokenLeeway: num(a["token-leeway"], 30), refreshTtl: num(a["refresh-ttl"], 30 * 24 * 3600),
     activationInterval: num(a["activation-interval"], 5), activationTtl: num(a["activation-ttl"], 600),
-    rateLimits: a["rate-limits"] === true || a["rate-limits"] === "true", quiet: a.quiet === true
+    rateLimits: a["rate-limits"] === true || a["rate-limits"] === "true",
+    voiceDeviceKeyOptional: a["voice-device-key-optional"] === true || a["voice-device-key-optional"] === "true", quiet: a.quiet === true
   });
   console.log(`[mock] SplatterVault studio API mock ${MOCK_VERSION} listening on http://${m.host}:${m.port}/rest ` +
     `(gameId ${TEST.gameId}, token ttl ${m.options.tokenTtl}s, pid ${process.pid})`);

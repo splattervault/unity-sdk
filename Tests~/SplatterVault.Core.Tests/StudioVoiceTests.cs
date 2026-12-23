@@ -116,9 +116,14 @@ namespace SplatterVault.Core.Tests
         {
             var rig = new Rig().Answer(Muted);
             await rig.Client.StudioVoice.MuteAsync(5, Pid);
+            await rig.Client.StudioVoice.MuteAsync(5, Pid, null);
+            await rig.Client.StudioVoice.UnmuteAsync(5, Pid);
+            Assert.IsTrue(rig.Sent.All(r => r.Body == "{}"), string.Join("|", rig.Sent.Select(r => r.Body)));
+            // An empty list is sent as given (the API refuses it): it never means every room.
             await rig.Client.StudioVoice.MuteAsync(5, Pid, new List<string>());
             await rig.Client.StudioVoice.UnmuteAsync(5, Pid, new string[0]);
-            Assert.IsTrue(rig.Sent.All(r => r.Body == "{}"), string.Join("|", rig.Sent.Select(r => r.Body)));
+            Assert.AreEqual("{\"scopes\":[]}", rig.Sent[3].Body);
+            Assert.AreEqual("{\"scopes\":[]}", rig.Sent[4].Body);
             Assert.AreEqual(FakeTransport.Base + "/organizations/7/voice/sessions/5/participants/" + Pid + "/mute", rig.Sent[0].Url);
             Assert.AreEqual(FakeTransport.Base + "/organizations/7/voice/sessions/5/participants/" + Pid + "/unmute", rig.Sent[2].Url);
 
@@ -143,7 +148,7 @@ namespace SplatterVault.Core.Tests
         [TestMethod]
         public async Task UpdateWithClearTeamSendsTeamNull()
         {
-            var rig = new Rig().Answer(new JObject { ["participantId"] = Pid, ["ver"] = 3, ["team"] = null, ["observer"] = false });
+            var rig = new Rig().Answer(new JObject { ["participantId"] = Pid, ["ver"] = 3, ["team"] = null, ["observer"] = false, ["channels"] = new JArray() });
             var updated = await rig.Client.StudioVoice.UpdateAsync(5, Pid, new VoiceParticipantUpdate { clearTeam = true });
             await rig.Client.StudioVoice.UpdateAsync(5, Pid, new VoiceParticipantUpdate { team = "blue" });
             await rig.Client.StudioVoice.UpdateAsync(5, Pid, new VoiceParticipantUpdate { clearChannels = true });
@@ -204,7 +209,7 @@ namespace SplatterVault.Core.Tests
             });
             var r = rig.Sent.Single();
             Assert.AreEqual(FakeTransport.Base + "/organizations/7/voice/sessions/5/participants/batch", r.Url);
-            Assert.AreEqual("{\"ops\":[{\"participantId\":\"" + Pid + "\",\"op\":\"mute\"},{\"participantId\":\"" + Pid + "\",\"op\":\"kick\",\"reason\":\"x\"},"
+            Assert.AreEqual("{\"ops\":[{\"participantId\":\"" + Pid + "\",\"op\":\"mute\",\"scopes\":[]},{\"participantId\":\"" + Pid + "\",\"op\":\"kick\",\"reason\":\"x\"},"
                 + "{\"participantId\":\"" + Pid + "\",\"op\":\"update\",\"team\":null,\"observer\":false,\"channels\":null}]}", r.Body);
         }
 
@@ -300,7 +305,7 @@ namespace SplatterVault.Core.Tests
         {
             Func<Rig> bad = () => new Rig().Answers(Http.Error(502, "bad_gateway"), Http.Json(200, Muted));
             Func<Rig> badUpdate = () => new Rig().Answers(Http.Error(502, "bad_gateway"),
-                Http.Json(200, new JObject { ["participantId"] = Pid, ["ver"] = 1, ["observer"] = true }));
+                Http.Json(200, new JObject { ["participantId"] = Pid, ["ver"] = 1, ["observer"] = true, ["channels"] = new JArray() }));
 
             var mute = bad();
             await mute.Client.StudioVoice.MuteAsync(5, Pid);
@@ -462,7 +467,7 @@ namespace SplatterVault.Core.Tests
             Assert.AreEqual(2, again.Sent.Count);
 
             var reset = new Rig();
-            reset.Transport.Handler = r => reset.Transport.Requests.Count == 1 ? Http.NetworkFailure() : Http.Done(Http.Json(200, new JObject { ["participantId"] = Pid, ["ver"] = 1, ["observer"] = true }));
+            reset.Transport.Handler = r => reset.Transport.Requests.Count == 1 ? Http.NetworkFailure() : Http.Done(Http.Json(200, new JObject { ["participantId"] = Pid, ["ver"] = 1, ["observer"] = true, ["channels"] = new JArray() }));
             await reset.Client.StudioVoice.UpdateAsync(5, Pid, new VoiceParticipantUpdate { observer = true });
             Assert.AreEqual(2, reset.Sent.Count);
         }
@@ -491,6 +496,48 @@ namespace SplatterVault.Core.Tests
             var before = await Fails<OperationCanceledException>(none.Client.StudioVoice.KickAsync(5, Pid, cancellationToken: new CancellationToken(true)));
             Assert.IsFalse(((SvApiException)before.InnerException).IsOutcomeUnknown);
             Assert.AreEqual(0, none.Sent.Count);
+        }
+
+        [TestMethod]
+        public async Task EmptyOrWrongShapedAnswerIsInvalidResponseWithAnUnknownOutcome()
+        {
+            var calls = new Dictionary<string, Func<StudioVoiceClient, Task>>
+            {
+                ["grant"] = v => v.GrantAsync(5, new VoiceGrantRequest { players = new List<VoiceGrantPlayer> { new VoiceGrantPlayer { externalId = "a" } } }),
+                ["revoke"] = v => v.RevokeAsync(5, Pid),
+                ["mute"] = v => v.MuteAsync(5, Pid),
+                ["unmute"] = v => v.UnmuteAsync(5, Pid),
+                ["kick"] = v => v.KickAsync(5, Pid),
+                ["update"] = v => v.UpdateAsync(5, Pid, new VoiceParticipantUpdate { observer = true }),
+                ["batch"] = v => v.BatchAsync(5, new[] { new VoiceBatchOp { participantId = Pid, op = "kick" } })
+            };
+            var bodies = new SvHttpResponse[]
+            {
+                new SvHttpResponse(200, "", new Dictionary<string, string>()),
+                new SvHttpResponse(204, "", new Dictionary<string, string>()),
+                Http.Json(200, new JObject()),
+                Http.Json(200, new JArray()),
+                Http.Json(200, JValue.CreateNull()),
+                Http.Json(200, new JObject { ["grants"] = "x", ["revoked"] = "x", ["participantId"] = 5, ["results"] = 1, ["kicked"] = "yes", ["ver"] = "x", ["channels"] = 1, ["mutedScopes"] = 2 })
+            };
+            foreach (var call in calls)
+                foreach (var body in bodies)
+                {
+                    var rig = new Rig().Answers(body);
+                    var e = await Fails<SvApiException>(call.Value(rig.Client.StudioVoice));
+                    Assert.AreEqual(SvApiException.InvalidResponseCode, e.ErrorCode, call.Key + " " + body.Body);
+                    Assert.IsTrue(e.IsOutcomeUnknown, call.Key + " " + body.Body);
+                    Assert.AreEqual(1, rig.Sent.Count, call.Key);
+                }
+        }
+
+        [TestMethod]
+        public async Task GrantWithADeviceKeySendsIt()
+        {
+            var rig = new Rig().Answer(new JObject { ["sessionId"] = 5, ["trustLevel"] = "studio", ["grants"] = new JArray() });
+            var key = new string('A', 43);
+            await rig.Client.StudioVoice.GrantAsync(5, new VoiceGrantRequest { players = new List<VoiceGrantPlayer> { new VoiceGrantPlayer { externalId = "a", displayName = "A", devicePublicKey = key } } });
+            Assert.AreEqual("{\"players\":[{\"externalId\":\"a\",\"displayName\":\"A\",\"devicePublicKey\":\"" + key + "\"}]}", rig.Sent.Single().Body);
         }
 
         [TestMethod]

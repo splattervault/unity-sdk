@@ -16,7 +16,7 @@ reference leaves a behaviour open, the mock does what the real API does; the dif
 From the repository root (in the Unity SDK the folder is `Tools~/sdk-mock`, which Unity does not import):
 
 ```sh
-node tools/sdk-mock/server.mjs --port 8787 --host 127.0.0.1 [--token-ttl 300] [--token-leeway 30] [--refresh-ttl 2592000] [--activation-interval 5] [--activation-ttl 600] [--rate-limits] [--quiet] [--exit-on-stdin-close]
+node tools/sdk-mock/server.mjs --port 8787 --host 127.0.0.1 [--token-ttl 300] [--token-leeway 30] [--refresh-ttl 2592000] [--activation-interval 5] [--activation-ttl 600] [--rate-limits] [--voice-device-key-optional] [--quiet] [--exit-on-stdin-close]
 node tools/sdk-mock/selftest.mjs [--verbose] [--spec <file>]   # honesty check: a full flow, every response validated against the spec
 ```
 
@@ -29,7 +29,7 @@ node tools/sdk-mock/selftest.mjs [--verbose] [--spec <file>]   # honesty check: 
   clock skew a token is still accepted after `exp` (default 30, like the API). `--refresh-ttl` refresh-token lifetime
   (default 30 days). `--activation-interval` / `--activation-ttl`: the poll interval and the code lifetime (seconds) of a
   Sign in with SplatterVault (default 5 and 600, as the API; tests use a short interval: `0` never answers `slow_down`;
-  `POST /__mock/config` changes both at run time). `--rate-limits` turns on simplified rate limits (off by default; use faults for 429s).
+  `POST /__mock/config` changes both at run time). `--rate-limits` turns on simplified rate limits (off by default; use faults for 429s). A 429 fault on a voice route sends `Retry-After: 60` when it names none, as the API does.
 - `--exit-on-stdin-close` (opt-in): the mock exits once its stdin ends. A test host that starts it as a child process
   with a pipe on its stdin stops it by closing that pipe, and the operating system closes the pipe if the host is
   killed, so no mock is left behind. Give it a pipe the parent keeps open: with a terminal or `/dev/null` on stdin it
@@ -436,7 +436,7 @@ Faults: `POST /__mock/fault` with
 - Voice routes: no voice server stands behind them, so nothing is relayed and no join token is ever issued; the voice
   keys are random strings (`svv1.` plus 43 characters) that nothing accepts. One game and one organization (`77`) in
   memory, with the game's voice settings fixed: session and team rooms on and proximity off, `maxSpectators` 8, teens and
-  adults (`CH` is `age_policy`), device keys optional (the API's default asks for one: `device_key_required`; a key sent is
+  adults (`CH` is `age_policy`), a player's device key is required, as with the API's default voice settings (`device_key_required`; `--voice-device-key-optional` / the `voiceDeviceKeyOptional` option makes it optional); a key sent is
   checked only for its form, 32 bytes of base64url, not as an Ed25519 point), no player cap, no trust levels (always
   `studio`), no per-key grant rate limit (429 `rate_limited` only by fault), no `voice_disabled` / `voice_not_allowed_for_session`
   / `grant_conflict` refusals, no `api_key_game_not_allowed`. A grant's `gameRef` is validated and not kept, and keys expire

@@ -23,7 +23,7 @@ namespace SplatterVault
         public bool? listen;
     }
 
-    /// <summary>One player of a grant request. Only <see cref="externalId"/> is needed; the rest is optional.</summary>
+    /// <summary>One player of a grant request. <see cref="externalId"/> and <see cref="displayName"/> are needed, and with default voice settings <see cref="devicePublicKey"/> too; the rest is optional.</summary>
     [Serializable]
     public class VoiceGrantPlayer
     {
@@ -31,19 +31,19 @@ namespace SplatterVault
         public string externalId;
         /// <summary>The name other players see.</summary>
         public string displayName;
-        /// <summary>Your own reference for the player in the game (the relay roster shows it as <c>gameRef</c>).</summary>
+        /// <summary>Your own reference for the player in the game (the voice roster shows it as <c>gameRef</c>).</summary>
         public string gameRef;
         /// <summary>The player's team room, when the game has teams.</summary>
         public string team;
         /// <summary>The player's age category.</summary>
         public string ageCategory;
-        /// <summary>The device key of a browser player (from the voice client's getDeviceKey).</summary>
+        /// <summary>The player's device public key, made by their own client (<c>SvVoice.NewDeviceKey()</c> in the voice client for Unity, <c>SvVoice.getDeviceKey()</c> in the one for the web) and sent to your backend; make a new one for every grant. Required with default voice settings (else <c>device_key_required</c>).</summary>
         public string devicePublicKey;
-        /// <summary>"web" marks a browser player.</summary>
+        /// <summary>"web" marks a browser player. Browser voice is not available yet: leave it out for now.</summary>
         public string platform;
         /// <summary>Listens to everyone but is never heard.</summary>
         public bool? observer;
-        /// <summary>A spectator: counted against the game's maxSpectators, outside the player cap. Null (like leaving it out) is not sent.</summary>
+        /// <summary>A spectator: hears the match, talks only in the spectators' own room; counted against the game's maxSpectators, outside the player cap. Null (like leaving it out) is not sent.</summary>
         public bool? spectator;
         /// <summary>Per-room rights; when null the player gets the game's defaults.</summary>
         public List<VoiceChannelRight> channels;
@@ -55,7 +55,7 @@ namespace SplatterVault
     {
         /// <summary>The players to grant voice keys to.</summary>
         public List<VoiceGrantPlayer> players;
-        /// <summary>Optional: the rooms to grant ("session", "team"); null for the game's rooms.</summary>
+        /// <summary>Optional: the rooms to grant ("proximity", "session", "team"); null for the game's rooms.</summary>
         public List<string> scopes;
     }
 
@@ -152,7 +152,7 @@ namespace SplatterVault
         public string team;
         /// <summary>The observer flag now.</summary>
         public bool observer;
-        /// <summary>The rights the player's next voice key carries now, after the game's voice settings (session and team only), not the rights you stored. Empty when the player has no session or team room.</summary>
+        /// <summary>The rights the player's next voice token carries now, after the game's voice settings (session and team only), not the rights you stored. Empty when the player has no session or team room.</summary>
         public List<VoiceChannelRight> channels;
     }
 
@@ -164,7 +164,7 @@ namespace SplatterVault
         public string participantId;
         /// <summary>The change: "mute", "unmute", "kick" or "update". A batch has no revoke: use <c>RevokeAsync</c>.</summary>
         public string op;
-        /// <summary>For mute and unmute: the rooms; null or empty means every room.</summary>
+        /// <summary>For mute and unmute: the rooms; null means every room, an empty list is refused by the API.</summary>
         public List<string> scopes;
         /// <summary>For kick: a reason, at most 200 characters.</summary>
         public string reason;
