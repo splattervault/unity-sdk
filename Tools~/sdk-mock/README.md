@@ -440,8 +440,8 @@ Faults: `POST /__mock/fault` with
   checked only for its form, 32 bytes of base64url, not as an Ed25519 point), no player cap, no trust levels (always
   `studio`), no per-key grant rate limit (429 `rate_limited` only by fault), no `voice_disabled` / `voice_not_allowed_for_session`
   / `grant_conflict` refusals, no `api_key_game_not_allowed`. A grant's `gameRef` is validated and not kept, and keys expire
-  only by their 12 hours (the mock's clock). An update answers `channels` as the API does (the effective rights), where the
-  description calls them the stored ones. `participantId` is the first 16 hex characters of
+  only by their 12 hours (the mock's clock). An update answers `channels` as the API does: the effective rights
+  the next key carries. `participantId` is the first 16 hex characters of
   `sha256("77:<sessionId>:<externalId>")`; the API derives it with a keyed hash (HMAC with a secret pepper per organization), so
   ids differ from the real ones and cannot be computed from the real API's. Bodies the API's parameter validation would refuse
   (a non-object body) answer `errors: []`.
