@@ -26,6 +26,16 @@ public class VoiceMatchServer : MonoBehaviour
 
     private SplatterVaultClient client;
 
+    /// <summary>The voice calls, once Start has made the client (it reads the organization first). Calls made sooner throw.</summary>
+    private StudioVoiceClient Voice
+    {
+        get
+        {
+            if (client == null) throw new InvalidOperationException("The voice client is not ready: Start has not finished, or " + ApiKeyEnvVar + " is not set.");
+            return client.StudioVoice;
+        }
+    }
+
     private async void Start()
     {
         var apiKey = Environment.GetEnvironmentVariable(ApiKeyEnvVar);
@@ -41,7 +51,7 @@ public class VoiceMatchServer : MonoBehaviour
     /// <summary>Grants voice to one player; returns what to send to THAT player's client only (it holds their voice key), or null.</summary>
     public async Task<string> GrantPlayerAsync(string externalId, string displayName, string team)
     {
-        var answer = await client.StudioVoice.GrantAsync(sessionId, new VoiceGrantRequest
+        var answer = await Voice.GrantAsync(sessionId, new VoiceGrantRequest
         {
             players = new List<VoiceGrantPlayer>
             {
@@ -62,23 +72,23 @@ public class VoiceMatchServer : MonoBehaviour
 
     public Task MuteAsync(string participantId)
     {
-        return client.StudioVoice.MuteAsync(sessionId, participantId); // every room; pass scopes to limit it
+        return Voice.MuteAsync(sessionId, participantId); // every room; pass scopes to limit it
     }
 
     public Task UnmuteAsync(string participantId)
     {
-        return client.StudioVoice.UnmuteAsync(sessionId, participantId);
+        return Voice.UnmuteAsync(sessionId, participantId);
     }
 
     /// <summary>Moves a player to another team room in place, with no new key.</summary>
     public Task MoveToTeamAsync(string participantId, string team)
     {
-        return client.StudioVoice.UpdateAsync(sessionId, participantId, new VoiceParticipantUpdate { team = team });
+        return Voice.UpdateAsync(sessionId, participantId, new VoiceParticipantUpdate { team = team });
     }
 
     public Task KickAsync(string participantId)
     {
-        return client.StudioVoice.KickAsync(sessionId, participantId, "removed by the host");
+        return Voice.KickAsync(sessionId, participantId, "removed by the host");
     }
 
     /// <summary>Server-mutes several players at once; a refused op is an entry with ok false, not an exception.</summary>
@@ -86,9 +96,9 @@ public class VoiceMatchServer : MonoBehaviour
     {
         var ops = new List<VoiceBatchOp>();
         foreach (var id in participantIds) ops.Add(new VoiceBatchOp { participantId = id, op = "mute" });
-        var answer = await client.StudioVoice.BatchAsync(sessionId, ops);
+        var answer = await Voice.BatchAsync(sessionId, ops);
         foreach (var r in answer.results)
-            if (!r.ok) Debug.LogWarning("Mute of " + r.participantId + " refused: " + r.error.code);
+            if (!r.ok) Debug.LogWarning("Mute of " + r.participantId + " refused: " + (r.error != null ? r.error.code : "unknown"));
     }
 }
 #endif

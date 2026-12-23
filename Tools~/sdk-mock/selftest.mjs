@@ -911,6 +911,10 @@ async function voiceFlow() {
     ok(scoped.grants[0].error === "no_voice_channels", "grant: scopes that leave no channel is no_voice_channels per player");
     ok((await post("/grants", { scopes: ["team"], players: [{ externalId: "nt", displayName: "NT" }, { externalId: "tt", displayName: "TT", team: "red" }] }, 200, "voice: grant with team only")).json.grants
       .map((r) => r.error ?? "ok").join() === "no_voice_channels,ok", "grant: scopes [team] needs a team");
+    // A spectator of null is "not sent" (the API's reading); a name is stripped of format characters before it is judged empty.
+    const nulls = (await post("/grants", { players: [{ externalId: "n1", displayName: "N\u200b1", spectator: null }, { externalId: "n2", displayName: "Two", spectator: null, team: "red" }] }, 200, "voice: spectator null")).json.grants;
+    ok(nulls[0].ok && nulls[0].spectator === false && nulls[0].team === null && nulls[1].ok && nulls[1].spectator === false && nulls[1].team === "red", "grant: spectator null is not sent");
+    ok(!(await post("/grants", { players: [{ externalId: "n3", displayName: "\u200b<b></b>" }] }, 200, "voice: empty name")).json.grants[0].ok, "grant: a name with nothing left is invalid_display_name");
     ok(code(await call("POST", `/organizations/${org}/voice/sessions/424242/grants`, { headers: K, body: payload, expect: 404, label: "voice: unknown session" })) === "session_not_found", "unknown session: 404 session_not_found");
     await call("POST", `/organizations/${org}/voice/sessions/${sid}/grants`, { body: payload, expect: 401, label: "voice: grant without a key" });
     await call("POST", `/credits/sessions/${sid}/stop`, { headers: K, body: {}, expect: 200, label: "voice: stop the session" });

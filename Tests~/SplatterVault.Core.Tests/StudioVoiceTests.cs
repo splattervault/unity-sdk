@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Newtonsoft.Json;
@@ -362,6 +363,134 @@ namespace SplatterVault.Core.Tests
             string message = null;
             await Fails<SvApiException>(fail.Client.StudioVoice.KickAsync(5, Pid, onError: m => message = m));
             StringAssert.StartsWith(message, "API Error: ");
+        }
+
+        [TestMethod]
+        public async Task NullRequestAndNullOpSendNothing()
+        {
+            var rig = new Rig().Answer(new JObject());
+            string seen = null;
+            await Fails<ArgumentNullException>(rig.Client.StudioVoice.GrantAsync(5, null, onError: m => seen = m));
+            Assert.IsNotNull(seen);
+            await Fails<ArgumentException>(rig.Client.StudioVoice.BatchAsync(5, new List<VoiceBatchOp> { new VoiceBatchOp { participantId = Pid, op = "mute" }, null }));
+            await Fails<ArgumentNullException>(rig.Client.StudioVoice.UpdateAsync(5, Pid, null));
+            Assert.AreEqual(0, rig.Sent.Count);
+        }
+
+        [TestMethod]
+        public async Task SpectatorAndTeamLeftNullAreNotSent()
+        {
+            var rig = new Rig().Answer(new JObject { ["sessionId"] = 5, ["trustLevel"] = "studio", ["grants"] = new JArray() });
+            await rig.Client.StudioVoice.GrantAsync(5, new VoiceGrantRequest { players = new List<VoiceGrantPlayer> { new VoiceGrantPlayer { externalId = "a", displayName = "A", spectator = null, team = null } } });
+            Assert.AreEqual("{\"players\":[{\"externalId\":\"a\",\"displayName\":\"A\"}]}", rig.Sent.Single().Body);
+        }
+
+        [TestMethod]
+        public async Task BatchOpParticipantIdIsNotCheckedHere()
+        {
+            var results = new JArray(new JObject
+            {
+                ["participantId"] = "NOPE", ["ok"] = false,
+                ["error"] = new JObject { ["code"] = "invalid_participant_id", ["message"] = "participantId must be 16 hex characters" }
+            });
+            var rig = new Rig().Answer(new JObject { ["results"] = results });
+            var answer = await rig.Client.StudioVoice.BatchAsync(5, new[] { new VoiceBatchOp { participantId = "NOPE", op = "mute" } });
+            Assert.AreEqual(1, rig.Sent.Count);
+            Assert.AreEqual("invalid_participant_id", answer.results.Single().error.code);
+        }
+
+        [TestMethod]
+        public async Task RateLimitedIsNotSentAgainAndKeepsItsCodeAndWait()
+        {
+            var body = new JObject
+            {
+                ["name"] = "TOO_MANY_REQUESTS", ["message"] = "At most 240 players a minute per key", ["status"] = 429,
+                ["errors"] = new JArray(new JObject { ["code"] = "rate_limited" })
+            };
+            var calls = new Dictionary<string, Func<StudioVoiceClient, Task>>
+            {
+                ["grant"] = v => v.GrantAsync(5, new VoiceGrantRequest { players = new List<VoiceGrantPlayer> { new VoiceGrantPlayer { externalId = "a" } } }),
+                ["revoke"] = v => v.RevokeAsync(5, Pid),
+                ["kick"] = v => v.KickAsync(5, Pid),
+                ["batch"] = v => v.BatchAsync(5, new[] { new VoiceBatchOp { participantId = Pid, op = "kick" } })
+            };
+            foreach (var call in calls)
+            {
+                var rig = new Rig().Answers(Http.Json(429, body, ("Retry-After", "7")), Http.Json(200, new JObject()));
+                var e = await Fails<SvApiException>(call.Value(rig.Client.StudioVoice));
+                Assert.AreEqual(429, e.Status, call.Key);
+                Assert.AreEqual("rate_limited", e.ErrorCode, call.Key);
+                Assert.AreEqual(TimeSpan.FromSeconds(7), e.RetryAfter, call.Key);
+                Assert.IsFalse(e.IsOutcomeUnknown, call.Key);
+                Assert.AreEqual(1, rig.Sent.Count, call.Key);
+            }
+        }
+
+        [TestMethod]
+        public async Task NeverResentCallsSayTheOutcomeIsUnknownAfterAConnectionResetOrANonJsonAnswer()
+        {
+            var calls = new Dictionary<string, Func<StudioVoiceClient, Task>>
+            {
+                ["grant"] = v => v.GrantAsync(5, new VoiceGrantRequest { players = new List<VoiceGrantPlayer> { new VoiceGrantPlayer { externalId = "a" } } }),
+                ["revoke"] = v => v.RevokeAsync(5, Pid),
+                ["kick"] = v => v.KickAsync(5, Pid),
+                ["batch"] = v => v.BatchAsync(5, new[] { new VoiceBatchOp { participantId = Pid, op = "kick" } })
+            };
+            foreach (var call in calls)
+            {
+                var reset = new Rig();
+                reset.Transport.Handler = r => Http.NetworkFailure();
+                var lost = await Fails<SvApiException>(call.Value(reset.Client.StudioVoice));
+                Assert.IsTrue(lost.IsNetworkError, call.Key);
+                Assert.IsTrue(lost.IsOutcomeUnknown, call.Key);
+                Assert.AreEqual(1, reset.Sent.Count, call.Key);
+
+                var page = new Rig().Answers(new SvHttpResponse(200, "<html>captive portal</html>", new Dictionary<string, string>()));
+                var broken = await Fails<SvApiException>(call.Value(page.Client.StudioVoice));
+                Assert.AreEqual(SvApiException.InvalidResponseCode, broken.ErrorCode, call.Key);
+                Assert.IsTrue(broken.IsOutcomeUnknown, call.Key);
+                Assert.AreEqual(1, page.Sent.Count, call.Key);
+            }
+        }
+
+        [TestMethod]
+        public async Task MuteAndUpdateAreSentAgainAfterARateLimitOrAConnectionReset()
+        {
+            var limited = Http.Json(429, new JObject { ["name"] = "TOO_MANY_REQUESTS", ["message"] = "x", ["status"] = 429, ["errors"] = new JArray(new JObject { ["code"] = "rate_limited" }) }, ("Retry-After", "0"));
+            var again = new Rig().Answers(limited, Http.Json(200, Muted));
+            await again.Client.StudioVoice.MuteAsync(5, Pid);
+            Assert.AreEqual(2, again.Sent.Count);
+
+            var reset = new Rig();
+            reset.Transport.Handler = r => reset.Transport.Requests.Count == 1 ? Http.NetworkFailure() : Http.Done(Http.Json(200, new JObject { ["participantId"] = Pid, ["ver"] = 1, ["observer"] = true }));
+            await reset.Client.StudioVoice.UpdateAsync(5, Pid, new VoiceParticipantUpdate { observer = true });
+            Assert.AreEqual(2, reset.Sent.Count);
+        }
+
+        [TestMethod]
+        public async Task CancellingWhileAGrantIsOutSaysTheOutcomeIsUnknown()
+        {
+            var cts = new CancellationTokenSource();
+            var rig = new Rig();
+            rig.Transport.Handler = r =>
+            {
+                cts.Cancel();
+                return Task.FromCanceled<SvHttpResponse>(cts.Token);
+            };
+            string seen = null;
+            var e = await Fails<OperationCanceledException>(rig.Client.StudioVoice.GrantAsync(5,
+                new VoiceGrantRequest { players = new List<VoiceGrantPlayer> { new VoiceGrantPlayer { externalId = "a" } } }, onError: m => seen = m, cancellationToken: cts.Token));
+            var inner = (SvApiException)e.InnerException;
+            Assert.IsTrue(inner.IsOutcomeUnknown);
+            Assert.AreEqual(SvApiException.AbortedCode, inner.ErrorCode);
+            Assert.AreEqual(1, rig.Sent.Count);
+            Assert.IsNotNull(seen);
+
+            // Cancelled before anything was sent: nothing went out, so nothing is unknown.
+            var none = new Rig().Answer(new JObject());
+            var before = await Fails<OperationCanceledException>(none.Client.StudioVoice.KickAsync(5, Pid, cancellationToken: new CancellationToken(true)));
+            Assert.IsFalse(((SvApiException)before.InnerException).IsOutcomeUnknown);
+            Assert.AreEqual(0, none.Sent.Count);
         }
 
         [TestMethod]

@@ -75,10 +75,15 @@ namespace SplatterVault
     /// <para>Every call throws <see cref="SvApiException"/> on a refusal or no answer (<see cref="SvApiException.ErrorCode"/> is
     /// the refusal's code, such as <c>participant_not_found</c>); onError gets the message first. A refused player of a grant
     /// or a refused op of a batch does not throw: read each entry of the answer. Grant, revoke, kick and batch are never sent
-    /// again by the SDK (<see cref="SvApiException.IsOutcomeUnknown"/> says when the outcome is unknown); mute, unmute and
-    /// update are, because repeating them changes nothing.</para>
+    /// again by the SDK; mute, unmute and update are, because repeating them changes nothing.</para>
+    /// <para>When a never-sent-again call fails without a clear answer (no answer, a 500, 502 or 504, a 2xx that is not
+    /// JSON, or a <c>CancellationToken</c> cancelled while it was out: then the <see cref="OperationCanceledException"/>'s
+    /// <c>InnerException</c> is the <see cref="SvApiException"/>), <see cref="SvApiException.IsOutcomeUnknown"/> is true: it
+    /// may have been applied, so read the session's voice roster before deciding. A 429 (<c>rate_limited</c>) means nothing
+    /// was applied: wait <see cref="SvApiException.RetryAfter"/> and send it again yourself.</para>
     /// <para>Every call takes <c>orgId</c>, falling back to <see cref="SplatterVaultClient.OrganizationId"/>. A
-    /// <c>participantId</c> is the 16 lowercase hex characters a grant answered with; anything else is refused before sending.</para>
+    /// <c>participantId</c> argument is the 16 lowercase hex characters a grant answered with; anything else is refused before
+    /// sending (the <c>participantId</c> inside a batch op is not checked here: a malformed one is that op's <c>invalid_participant_id</c>).</para>
     /// </summary>
     public sealed class StudioVoiceClient
     {

@@ -223,7 +223,7 @@ this mock created and still `Pending` or `Active` (the API's live states).
   malformed op: 400 `invalid_request` for the whole call); a refused op is its own result.
 - Per player in a grant: `invalid_external_id` (1 to 128 visible characters), `duplicate_player`, `invalid_display_name`,
   `invalid_game_ref`, `invalid_team` (`/^[a-z0-9_-]{1,16}$/` after lower-casing, and the reserved `spectators` team without
-  `spectator: true`), `invalid_spectator`, `invalid_age_category`, `age_policy` (`CH`), `invalid_observer`,
+  `spectator: true`), `invalid_spectator` (`spectator: null` is not sent, as the API reads it), `invalid_age_category`, `age_policy` (`CH`), `invalid_observer`,
   `invalid_device_key`, `invalid_platform`, `invalid_channels`, `no_voice_channels`, `too_many_teams` (8 teams) and
   `spectators_full` (8 spectators). A grant's `scopes` narrow the rooms: a player left with none (`["proximity"]`, or `["team"]`
   without a team) is `no_voice_channels`.

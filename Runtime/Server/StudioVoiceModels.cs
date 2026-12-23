@@ -43,7 +43,7 @@ namespace SplatterVault
         public string platform;
         /// <summary>Listens to everyone but is never heard.</summary>
         public bool? observer;
-        /// <summary>A spectator: counted against the game's maxSpectators, outside the player cap.</summary>
+        /// <summary>A spectator: counted against the game's maxSpectators, outside the player cap. Null (like leaving it out) is not sent.</summary>
         public bool? spectator;
         /// <summary>Per-room rights; when null the player gets the game's defaults.</summary>
         public List<VoiceChannelRight> channels;
@@ -152,7 +152,7 @@ namespace SplatterVault
         public string team;
         /// <summary>The observer flag now.</summary>
         public bool observer;
-        /// <summary>The player's stored room rights now.</summary>
+        /// <summary>The rights the player's next voice key carries now, after the game's voice settings (session and team only), not the rights you stored. Empty when the player has no session or team room.</summary>
         public List<VoiceChannelRight> channels;
     }
 
@@ -160,9 +160,9 @@ namespace SplatterVault
     [Serializable]
     public class VoiceBatchOp
     {
-        /// <summary>The player: 16 lowercase hex characters.</summary>
+        /// <summary>The player: 16 lowercase hex characters. Not checked here: a malformed one comes back as that op's <c>invalid_participant_id</c>.</summary>
         public string participantId;
-        /// <summary>The change: "mute", "unmute", "kick", "revoke" or "update".</summary>
+        /// <summary>The change: "mute", "unmute", "kick" or "update". A batch has no revoke: use <c>RevokeAsync</c>.</summary>
         public string op;
         /// <summary>For mute and unmute: the rooms; null or empty means every room.</summary>
         public List<string> scopes;

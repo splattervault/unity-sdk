@@ -1717,7 +1717,10 @@ export function createMock(options = {}) {
   };
   const voiceDisplayName = (v) => {
     if (typeof v !== "string") return null;
-    const s = [...v.replace(/<[^>]*>/g, "").replace(/\p{Cc}/gu, "").replace(/\s+/g, " ").trim()].slice(0, 32).join("").trim();
+    // The API's sanitizeDisplayName: tags and control/format characters stripped, at most 32 characters and 96 bytes.
+    const chars = [...v.replace(/<[^<>]*>/g, "").replace(/[\p{Cc}\p{Cf}]/gu, "").replace(/\s+/g, " ").trim()].slice(0, 32);
+    while (chars.length > 0 && Buffer.byteLength(chars.join(""), "utf8") > 96) chars.pop();
+    const s = chars.join("").trim();
     return s.length > 0 ? s : null;
   };
   /** The API's parseChannelRights: null (none), "invalid", or 1-2 rights, session first. */
@@ -1903,7 +1906,7 @@ export function createMock(options = {}) {
         team = voiceTeamKey(p.team);
         if (!team) return refuse("invalid_team");
       }
-      if (p.spectator !== undefined && typeof p.spectator !== "boolean") return refuse("invalid_spectator");
+      if (p.spectator !== undefined && p.spectator !== null && typeof p.spectator !== "boolean") return refuse("invalid_spectator"); // null: not sent
       const spectator = p.spectator === true;
       if (spectator) {
         if (team !== null && team !== "spectators") return refuse("invalid_team");

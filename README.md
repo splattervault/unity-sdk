@@ -502,9 +502,10 @@ Also: `PurchaseAsync`, `UpdateItemAsync`, `ReverseAsync` (each takes an optional
 
 ### Voice (`client.StudioVoice`)
 
-Voice chat for a live session of a game your organization owns: grant a voice key to each player, then change them while the match runs. Server side only: a player's game client or browser gets only its own grant (`grant.ToString(Formatting.None)`), never your key. Every call takes `orgId` or falls back to `client.OrganizationId`, and a `participantId` is the 16 lowercase hex characters a grant answered with (anything else throws `ArgumentException` before sending).
+Voice chat for a live session of a game your organization owns: grant a voice key to each player, then change them while the match runs. Server side only, on an always-on server or your own backend (never a match room): a player's game client or browser gets only its own grant (`grant.ToString(Formatting.None)`), never your key. Every call takes `orgId` or falls back to `client.OrganizationId`, and a `participantId` is the 16 lowercase hex characters a grant answered with (anything else throws `ArgumentException` before sending).
 
 ```csharp
+using Newtonsoft.Json; // for Formatting.None
 #if UNITY_SERVER || UNITY_EDITOR
 VoiceGrantResponse grants = await client.StudioVoice.GrantAsync(sessionId, new VoiceGrantRequest
 {
@@ -520,7 +521,7 @@ VoiceBatchAnswer batch = await client.StudioVoice.BatchAsync(sessionId, new List
 #endif
 ```
 
-A refused player of a grant or a refused op of a batch does not throw: read `ok` and `error` of each entry. Other refusals throw `SvApiException`, and `ErrorCode` is the voice code (`participant_not_found`, `session_not_live`, `too_many_ops`, `rate_limited`, ...). Mute, unmute and update are sent again after a failure that may pass; grant, revoke, kick and batch never are, so read `IsOutcomeUnknown`. Spectators: the relay roster has no spectator flag; mark spectators from your own grant list (`spectator = true`, matched by `gameRef`). The Voice Server sample shows the whole flow.
+A refused player of a grant or a refused op of a batch does not throw: read `ok` and `error` of each entry. Other refusals throw `SvApiException`, and `ErrorCode` is the voice code (`participant_not_found`, `session_not_live`, `too_many_ops`, `rate_limited`, ...). Mute, unmute and update are sent again after a failure that may pass; grant, revoke, kick and batch never are. When one of those four fails without a clear answer (no answer, a 500, 502 or 504, a 2xx that is not JSON, or a cancelled `CancellationToken` while it was out: the `OperationCanceledException`'s `InnerException` is the `SvApiException`), `IsOutcomeUnknown` is true: it may have been applied, so read the roster, then decide. A 429 (`rate_limited`) means nothing was applied: wait `RetryAfter` and send it again yourself. A batch takes 1 to 64 ops (`mute`, `unmute`, `kick` or `update`; there is no revoke op); the `participantId` inside an op is not checked locally, a malformed one comes back as that op's `invalid_participant_id`. `UpdateAsync` answers with the rights the player's next key carries now (`channels`), not the rights you stored. Spectators: the relay roster has no spectator flag; mark spectators from your own grant list (`spectator = true`, matched by `gameRef`). The Voice Server sample shows the whole flow.
 
 ## Waiting for a session: `WaitUntilReadyAsync`
 
