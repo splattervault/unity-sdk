@@ -24,7 +24,6 @@ namespace SplatterVault
     {
         private readonly bool isOrgKey;
         private int? organizationId;
-        private bool _isInitialized;
         private AuthContext _authContext;
 
         // Whether the base URL may be plain http on any host (development): the player-token verifier gets the same setting.
@@ -230,7 +229,6 @@ namespace SplatterVault
             if (_authContext.organizationId.HasValue && !organizationId.HasValue)
                 organizationId = _authContext.organizationId.Value;
 
-            _isInitialized = true;
             return _authContext;
         }
 
