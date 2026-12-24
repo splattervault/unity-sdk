@@ -225,8 +225,11 @@ this mock created and still `Pending` or `Active` (the API's live states).
   `invalid_game_ref`, `invalid_team` (`/^[a-z0-9_-]{1,16}$/` after lower-casing, and the reserved `spectators` team without
   `spectator: true`), `invalid_spectator` (`spectator: null` is not sent, as the API reads it), `invalid_age_category`, `age_policy` (`CH`), `invalid_observer`,
   `invalid_device_key`, `invalid_platform`, `invalid_channels`, `no_voice_channels`, `too_many_teams` (8 teams) and
-  `spectators_full` (8 spectators). A grant's `scopes` narrow the rooms: a player left with none (`["proximity"]`, or `["team"]`
-  without a team) is `no_voice_channels`.
+  `spectators_full` (8 spectators). A grant's `scopes` narrow the rooms and are stored with the grant: they hold for the whole
+  grant, every live update included (omitted or empty means every room the game allows; a player left with none, `["proximity"]`
+  or `["team"]` without a team, is `no_voice_channels`). An update's `channels` only work inside them (`no_voice_channels` when
+  nothing is left), and `channels: null` goes back to the granted scopes; a new grant replaces them. The control state shows
+  `requestedScopes`.
 - `participantId` is the first 16 hex characters of `sha256("77:<sessionId>:<externalId>")`. The voice key is `svv1.` and 43
   random base64url characters, valid 12 hours. A new grant for a player replaces the old one (same `participantId`, a new
   key, `ver` 0), lifts a kick and keeps the player's mutes.

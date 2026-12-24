@@ -55,7 +55,7 @@ namespace SplatterVault
     {
         /// <summary>The players to grant voice keys to.</summary>
         public List<VoiceGrantPlayer> players;
-        /// <summary>Optional: the rooms to grant ("proximity", "session", "team"); null for the game's rooms.</summary>
+        /// <summary>Optional: the rooms to open ("proximity", "session", "team"). Stored with the grant: they hold for every token and live update from it. Null or empty: every room the game allows.</summary>
         public List<string> scopes;
     }
 
@@ -136,7 +136,7 @@ namespace SplatterVault
         public bool? observer;
         /// <summary>The new room rights; null leaves them (see <see cref="clearChannels"/>).</summary>
         public List<VoiceChannelRight> channels;
-        /// <summary>True sends <c>"channels": null</c>, which clears the stored rights. Not with <see cref="channels"/>.</summary>
+        /// <summary>True sends <c>"channels": null</c>, which clears the stored rights and goes back to the scopes the grant was given. Not with <see cref="channels"/>.</summary>
         [JsonIgnore] public bool clearChannels;
     }
 

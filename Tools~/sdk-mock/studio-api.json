@@ -195,7 +195,7 @@
           },
           "spectator": {
             "type": "boolean",
-            "description": "true: the player joins the reserved spectators team (places that hear the match but talk only in the spectators' room are counted apart, up to the game's maxSpectators).",
+            "description": "true: the player joins the reserved spectators team. Spectators hear the session room without being heard there, and talk to each other in the spectators' own team room. Their places are counted apart, up to the game's maxSpectators.",
             "nullable": true
           },
           "channels": {
@@ -222,7 +222,7 @@
           },
           "devicePublicKey": {
             "type": "string",
-            "description": "The player's device key (Ed25519, base64url), when the game binds voice keys to a device."
+            "description": "The player's device public key (Ed25519, base64url), made by the player's own client. Required with the default voice settings (else device_key_required)."
           },
           "platform": {
             "type": "string",
@@ -256,7 +256,7 @@
                 "team"
               ]
             },
-            "description": "The rooms to open for these players, when fewer than the game's settings allow."
+            "description": "The rooms to open for these players, when fewer than the game's settings allow. They hold for the life of the voice key: no later token or update opens another room. Left out or empty: every room the game allows, also for a player whose last grant named some."
           }
         },
         "description": "Voice keys for players of a live session of a game your organization owns."
@@ -503,7 +503,7 @@
             "minItems": 1,
             "maxItems": 2,
             "nullable": true,
-            "description": "New channel rights, or null to clear the stored rights and use the session's defaults."
+            "description": "New channel rights, or null to clear the stored rights and use the session's defaults. Never opens a room outside the scopes the player was granted; a new grant does."
           }
         },
         "description": "Give at least one of team, observer and channels; the player is changed in place, without a new key."
@@ -598,7 +598,7 @@
             "minItems": 1,
             "maxItems": 2,
             "nullable": true,
-            "description": "update: new channel rights, or null to clear them."
+            "description": "update: new channel rights, or null to clear them. Never opens a room outside the scopes the player was granted."
           }
         },
         "description": "One change. The fields of the other operations are ignored."
@@ -4855,7 +4855,7 @@
           "autoDestroyOnProcessExit": {
             "type": "boolean",
             "nullable": true,
-            "description": "Stop the session when the game process exits."
+            "description": "End the session (and its billing) when the game process exits. Left out or null: the game's setting, else false. When false, the session keeps running after the process exits until it is stopped, idleTimeoutMinutes passes, or a silent-server check (about 30 minutes). Sessions on a pool or container server always end when the process exits."
           },
           "idleTimeoutMinutes": {
             "type": "integer",
@@ -5005,7 +5005,7 @@
           },
           "autoDestroyOnProcessExit": {
             "type": "boolean",
-            "description": "Stop the session when the game process exits."
+            "description": "End the session when the game process exits. A session on a pool server always ends when the process exits, whatever this says."
           },
           "isLive": {
             "type": "boolean",
@@ -26337,7 +26337,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -26535,7 +26535,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -26733,7 +26733,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -26941,7 +26941,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -27149,7 +27149,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",
@@ -27357,7 +27357,7 @@
             }
           },
           "429": {
-            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds (60 if the header is missing).",
+            "description": "rate_limited: the key's voice budget (a mute, unmute, kick or update costs 1, a grant one per player, a batch one per op) is spent; wait Retry-After seconds.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before trying again.",

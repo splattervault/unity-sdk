@@ -1744,7 +1744,7 @@ export function createMock(options = {}) {
    * listens to the session room and talks in its team room; an observer never talks; stored rights narrow, and a
    * room they do not list is closed.
    */
-  function voicePlan(g, requested = null) {
+  function voicePlan(g, requested = g.requestedScopes ?? null) {
     const out = [];
     for (const scope of VOICE_NAMEABLE_SCOPES) {
       if (requested && !requested.includes(scope)) continue;
@@ -1887,8 +1887,10 @@ export function createMock(options = {}) {
       voiceFail(400, "invalid_scopes", `scopes must list any of ${VOICE_SCOPES.join(", ")}`);
     }
     const s = voiceSession(ids.sessionId);
-    // The issuer may narrow the rooms to open (an empty list is none); a player left with no room is refused.
-    const requestedScopes = Array.isArray(b.scopes) && b.scopes.length > 0 ? b.scopes : null;
+    // The issuer may narrow the rooms to open: they are stored with the grant and hold for every token and live update from it.
+    // Left out or empty: every room the game allows. A player left with no room is refused.
+    const asked = Array.isArray(b.scopes) ? VOICE_SCOPES.filter((x) => b.scopes.includes(x)) : [];
+    const requestedScopes = asked.length > 0 ? asked : null;
     const results = [];
     const valid = [];
     const seen = new Set();
@@ -1924,7 +1926,7 @@ export function createMock(options = {}) {
       if (p.platform !== undefined && p.platform !== null && !(typeof p.platform === "string" && VOICE_TEAM_RE.test(p.platform.trim().toLowerCase()))) return refuse("invalid_platform");
       const channels = voiceRights(p.channels);
       if (channels === "invalid") return refuse("invalid_channels");
-      const row = { externalId, team, spectator, observer: p.observer === true, channels, ageCategory };
+      const row = { externalId, team, spectator, observer: p.observer === true, channels, ageCategory, requestedScopes };
       if (voicePlan(row, requestedScopes).length === 0) return refuse("no_voice_channels");
       valid.push({ index, row });
     });
@@ -2275,7 +2277,7 @@ export function createMock(options = {}) {
     if (!state.sessions.has(sessionId)) fail("not_found", "No such session.");
     return { participants: [...voiceOf(sessionId).values()].map((g) => ({ participantId: g.participantId, externalId: g.externalId, team: g.team,
       observer: g.observer, spectator: g.spectator, channels: clone(g.channels), mutedScopes: VOICE_SCOPES.filter((x) => g.mutedScopes.has(x)),
-      kicked: g.kicked, ver: g.ver, revoked: g.revoked })) };
+      kicked: g.kicked, ver: g.ver, revoked: g.revoked, requestedScopes: g.requestedScopes ? [...g.requestedScopes] : null })) };
   };
   control("GET", "/__mock/sessions", () => ({ sessions: [...state.sessions.values()].sort((a, b) => a.id - b.id).map(sessionControlOut),
     defaults: { ...state.cfg.sessions } }));

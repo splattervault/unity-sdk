@@ -912,6 +912,18 @@ async function voiceFlow() {
     ok(scoped.grants[0].error === "no_voice_channels", "grant: scopes that leave no channel is no_voice_channels per player");
     ok((await post("/grants", { scopes: ["team"], players: [{ externalId: "nt", displayName: "NT" }, { externalId: "tt", displayName: "TT", team: "red" }] }, 200, "voice: grant with team only")).json.grants
       .map((r) => r.error ?? "ok").join() === "no_voice_channels,ok", "grant: scopes [team] needs a team");
+    // Granted scopes are stored and hold for live updates: a team-only grant cannot open the session room by channels, and null goes back.
+    const gs = (await post("/grants", { scopes: ["team"], players: [{ externalId: "gs", displayName: "GS", team: "red" }, { externalId: "ge", displayName: "GE" }] }, 200, "voice: scoped grant")).json.grants;
+    ok(gs[0].ok && gs[1].error === "no_voice_channels", "scoped grant: a team-only grant needs a team");
+    const gpid = gs[0].participantId;
+    const both = [{ scope: "session" }, { scope: "team" }];
+    const up1 = (await call("PATCH", `${V}/participants/${gpid}`, { headers: K, body: { channels: both }, expect: 200, label: "voice: channels inside scopes" })).json;
+    ok(up1.channels.length === 1 && up1.channels[0].scope === "team", "update: channels never open a room outside the granted scopes");
+    ok(code(await call("PATCH", `${V}/participants/${gpid}`, { headers: K, body: { channels: [{ scope: "session" }] }, expect: 400, label: "voice: channels outside scopes" })) === "no_voice_channels", "update: nothing left inside the scopes is no_voice_channels");
+    ok((await call("PATCH", `${V}/participants/${gpid}`, { headers: K, body: { channels: null }, expect: 200, label: "voice: channels null" })).json.channels.map((c) => c.scope).join() === "team", "update: channels null goes back to the granted scopes");
+    ok((await control("GET", `/voice/sessions/${sid}`)).participants.find((p) => p.externalId === "gs").requestedScopes.join() === "team", "control state: requestedScopes");
+    const empty = (await post("/grants", { scopes: [], players: [{ externalId: "es", displayName: "ES", team: "red" }] }, 200, "voice: empty scopes grant")).json.grants[0];
+    ok(empty.ok && (await call("PATCH", `${V}/participants/${empty.participantId}`, { headers: K, body: { observer: true }, expect: 200, label: "voice: empty scopes update" })).json.channels.length === 2, "grant: empty scopes means every room the game allows");
     // A spectator of null is "not sent" (the API's reading); a name is stripped of format characters before it is judged empty.
     const nulls = (await post("/grants", { players: [{ externalId: "n1", displayName: "N\u200b1", spectator: null }, { externalId: "n2", displayName: "Two", spectator: null, team: "red" }] }, 200, "voice: spectator null")).json.grants;
     ok(nulls[0].ok && nulls[0].spectator === false && nulls[0].team === null && nulls[1].ok && nulls[1].spectator === false && nulls[1].team === "red", "grant: spectator null is not sent");
