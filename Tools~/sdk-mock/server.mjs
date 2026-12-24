@@ -1681,7 +1681,7 @@ export function createMock(options = {}) {
   // The API's voice grant and live-control routes, with no voice server behind them: the voice keys are
   // random strings, no token is ever issued, and nothing is sent to a relay. One game, one organization (TEST.orgId),
   // the game's voice settings fixed (README): session and team rooms on, proximity off, maxSpectators 8, teens and
-  // adults, device keys optional.
+  // adults, a device key required unless the mock is started with voiceDeviceKeyOptional.
   const VOICE_MAX_SPECTATORS = 8;
   const VOICE_MAX_TEAMS = 8;
   const VOICE_TEAM_RE = /^[a-z0-9_-]{1,16}$/;
