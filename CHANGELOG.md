@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-24
+
+Tested on Unity 2021.3 (editor, and a Windows Mono player with stripping on High): 36 of 36 voice calls, and the package's unit tests on .NET 8. Not tested: IL2CPP, the Dedicated Server build target, other Unity versions. Two unit tests that are not about voice differ under Unity's Mono (see CLAUDE.md).
+
 ### Added
 - `client.StudioVoice` (voice chat from your backend, the Node SDK's `sv.voice`): `GrantAsync` hands voice keys to a live session's players (one result per player; a refused player such as `spectators_full` comes back with `ok` false and does not fail the others), then `RevokeAsync`, `MuteAsync`, `UnmuteAsync`, `KickAsync`, `UpdateAsync` (team, observer, channel rights; `clearTeam` and `clearChannels` send JSON null) and `BatchAsync` (1 to 64 ops; a refused op is an entry in `results`, not an exception) change them while the match runs. Each takes `orgId` or falls back to `OrganizationId`. A `participantId` must be 16 lowercase hex characters, `sessionId` 1 or more and a batch 1 to 64 ops, or the call throws `ArgumentException` before sending. Mute, unmute and update are sent again after a failure that may pass; grant, revoke, kick and batch never are (`IsOutcomeUnknown`, also for a 2xx that is not JSON and for a cancel while the call was out). Server builds, the editor and `SPLATTERVAULT_STUDIO` only. New `Voice Server` sample.
 - A voice grant's `scopes` are stored with the grant and limit the player for its whole life (every token and live update): null or empty is every room the game allows, a live `channels` only works inside them (`no_voice_channels` when nothing is left) and `clearChannels` goes back to them.
