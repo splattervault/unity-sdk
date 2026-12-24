@@ -1,3 +1,4 @@
+// Today players can join voice only from Unity games on Meta Quest (the voice package com.splattervault.sdk.voice is a pilot); there is no PC, phone, browser or Unreal player client yet. The server calls work for every game.
 // SERVER / TOOLS CODE ONLY.
 // This sample grants and controls voice chat with your SplatterVault organization API key, so it is compiled only into
 // the Unity Editor and Unity server builds (UNITY_SERVER). Where the key belongs: an always-on server, your own

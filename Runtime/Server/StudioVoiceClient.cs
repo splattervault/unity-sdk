@@ -73,6 +73,7 @@ namespace SplatterVault
     /// runs. For an always-on server, a studio backend or editor tools with an ORGANIZATION key, never a match room or a
     /// game client: a player's browser or game client gets only its own grant, never the key. Compiled only in server
     /// builds (UNITY_SERVER), the editor, or with the SPLATTERVAULT_STUDIO define.
+    /// <para>Today players can join voice only from Unity games on Meta Quest (the voice package <c>com.splattervault.sdk.voice</c> is a pilot); there is no PC, phone, browser or Unreal player client yet. The server calls work for every game.</para>
     /// <para>Every call throws <see cref="SvApiException"/> on a refusal or no answer (<see cref="SvApiException.ErrorCode"/> is
     /// the refusal's code, such as <c>participant_not_found</c>); onError gets the message first. A refused player of a grant
     /// or a refused op of a batch does not throw: read each entry of the answer. Grant, revoke, kick and batch are never sent
